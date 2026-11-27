@@ -5,6 +5,7 @@ import 'package:quantoposso/services/notifications.dart';
 
 import '../ui/screens/splash_screen.dart';
 import '../ui/screens/add_movement_screen.dart';
+import '../ui/widgets/keyboard_dismiss.dart';
 
 class QuantoPossoApp extends StatefulWidget {
   const QuantoPossoApp({super.key});
@@ -68,6 +69,8 @@ class _QuantoPossoAppState extends State<QuantoPossoApp> {
               border: OutlineInputBorder(),
             ),
           ),
+          builder: (context, child) =>
+              KeyboardDismiss(child: child ?? const SizedBox.shrink()),
           routes: {
             _routeAddExpense: (_) => Scaffold(
                   appBar: AppBar(title: const Text('Aggiungi spesa')),

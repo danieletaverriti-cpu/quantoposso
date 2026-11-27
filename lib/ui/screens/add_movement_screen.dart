@@ -210,17 +210,7 @@ class _AddMovementScreenState extends State<AddMovementScreen> {
   note: _noteCtrl.text.trim(),
 );
 await widget.state.addIncome(i);
-
-// Se è uno stipendio, aggiorna il ciclo reale
-if (_incomeCategory == 'Stipendio') {
-  final currentSettings = widget.state.settings;
-  await widget.state.saveSettings(
-    currentSettings.copyWith(
-      lastSalaryDateIso: _date.toIso8601String(),
-      useRealSalaryCycle: true,
-    ),
-  );
-}
+// Il ciclo reale si aggiorna da solo: vedi AppState._syncSalaryCycle
     }
 
     if (!mounted) return;
@@ -312,6 +302,7 @@ return Scaffold(
   children: [
     const BlueHeaderBackground(),
     ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(12),
       children: [
         GlassCard(

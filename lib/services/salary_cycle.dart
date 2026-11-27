@@ -1,3 +1,5 @@
+import '../data/models.dart';
+
 class SalaryCycleRange {
   final DateTime start;
   final DateTime end;
@@ -29,7 +31,7 @@ class SalaryCycleService {
             realStart.month == 12 ? realStart.year + 1 : realStart.year;
 
         final nextCycleStart = _safeDate(nextYear, nextMonth, realStart.day);
-        final realEnd = nextCycleStart.subtract(const Duration(days: 1));
+        final realEnd = addDays(nextCycleStart, -1);
 
         if (!normalizedToday.isBefore(realStart) &&
             !normalizedToday.isAfter(realEnd)) {
@@ -63,7 +65,7 @@ class SalaryCycleService {
               start.month == 12 ? start.year + 1 : start.year;
           final nextEstimatedStart =
               _safeDate(nextEstimatedYear, nextEstimatedMonth, start.day);
-          final end = nextEstimatedStart.subtract(const Duration(days: 1));
+          final end = addDays(nextEstimatedStart, -1);
 
           return SalaryCycleRange(
             start: start,
@@ -93,13 +95,57 @@ class SalaryCycleService {
     final nextYear = start.month == 12 ? start.year + 1 : start.year;
 
     final nextCycleStart = _safeDate(nextYear, nextMonth, safePayday);
-    final end = nextCycleStart.subtract(const Duration(days: 1));
+    final end = addDays(nextCycleStart, -1);
 
     return SalaryCycleRange(
       start: start,
       end: end,
       isEstimated: true,
     );
+  }
+
+  /// Somma (o toglie, con n negativo) giorni di calendario a una data,
+  /// restituendo sempre la mezzanotte locale. Non usare
+  /// `date.add(Duration(days: n))`: a cavallo dell'ora legale sbaglia di un'ora.
+  static DateTime addDays(DateTime d, int n) =>
+      DateTime(d.year, d.month, d.day + n);
+
+  /// Giorni minimi tra due stipendi perche' il secondo faccia partire un
+  /// nuovo ciclo. Uno stipendio che arriva prima conta come entrata in piu'
+  /// dentro lo stesso ciclo.
+  static const int minDaysBetweenSalaries = 20;
+
+  /// Giorni di calendario tra due date (b - a), ignorando l'orario.
+  /// Si calcola in UTC: con DateTime locali il cambio dell'ora legale
+  /// (marzo: giorno da 23 ore) farebbe perdere un giorno.
+  static int daysBetween(DateTime a, DateTime b) {
+    final ua = DateTime.utc(a.year, a.month, a.day);
+    final ub = DateTime.utc(b.year, b.month, b.day);
+    return ub.difference(ua).inDays;
+  }
+
+  /// Data di inizio del ciclo reale, ricavata dagli stipendi presenti
+  /// nell'elenco entrate (categoria 'Stipendio'). Null se non ce ne sono.
+  ///
+  /// Non dipende dall'ordine di inserimento: eliminare o modificare uno
+  /// stipendio, o inserirne uno vecchio, da' sempre il risultato corretto.
+  static DateTime? latestCycleStart(
+    List<Income> incomes, {
+    int minGapDays = minDaysBetweenSalaries,
+  }) {
+    final dates = incomes
+        .where((i) => i.category == 'Stipendio')
+        .map((i) => DateTime(i.date.year, i.date.month, i.date.day))
+        .toList()
+      ..sort();
+
+    DateTime? start;
+    for (final d in dates) {
+      if (start == null || daysBetween(start, d) >= minGapDays) {
+        start = d;
+      }
+    }
+    return start;
   }
 
   static DateTime _safeDate(int year, int month, int day) {

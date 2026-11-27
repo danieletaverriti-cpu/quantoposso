@@ -182,6 +182,9 @@ Future<void> _openTerms() async {
     final monthly = IapService.instance.monthlyProduct;
     final yearly = IapService.instance.yearlyProduct;
 
+    // Valuta del prodotto (non scritta fissa): con prezzi in $ non deve comparire €
+    final currencySymbol = yearly?.currencySymbol ?? '€';
+
     double? yearlyMonthlyEquivalent;
     double? yearlySavingPercent;
     double? yearlySavingAmount;
@@ -467,8 +470,8 @@ Text(
                             badge: 'PIÙ POPOLARE',
                             saving: yearlySavingAmount != null
                                 ? yearlySavingPercent != null
-                                    ? 'Risparmi ${yearlySavingAmount.toStringAsFixed(2)}€ • ${yearlySavingPercent.toStringAsFixed(0)}%'
-                                    : 'Risparmi ${yearlySavingAmount.toStringAsFixed(2)}€'
+                                    ? 'Risparmi $currencySymbol${yearlySavingAmount.toStringAsFixed(2)} • ${yearlySavingPercent.toStringAsFixed(0)}%'
+                                    : 'Risparmi $currencySymbol${yearlySavingAmount.toStringAsFixed(2)}'
                                 : null,
                             highlight: true,
                             onTap: _buyYearly,

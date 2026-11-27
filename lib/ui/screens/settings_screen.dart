@@ -148,11 +148,7 @@ Future<void> _clearAvatar() async {
     cycle.start.day,
   );
 
-  final cycleEndExclusive = DateTime(
-    cycle.end.year,
-    cycle.end.month,
-    cycle.end.day,
-  ).add(const Duration(days: 1));
+  final cycleEndExclusive = SalaryCycleService.addDays(cycle.end, 1);
 
   final income = widget.state.incomes
       .where((i) => !i.date.isBefore(cycleStart) && i.date.isBefore(cycleEndExclusive))
@@ -165,8 +161,8 @@ Future<void> _clearAvatar() async {
   final fixed = widget.state.fixed.fold<double>(0, (s, f) => s + f.amount);
 
   final todayStart = DateTime(now.year, now.month, now.day);
-  final cycleTotalDays = cycle.end.difference(cycle.start).inDays + 1;
-  final cycleRemainingDaysRaw = cycle.end.difference(todayStart).inDays + 1;
+  final cycleTotalDays = SalaryCycleService.daysBetween(cycle.start, cycle.end) + 1;
+  final cycleRemainingDaysRaw = SalaryCycleService.daysBetween(todayStart, cycle.end) + 1;
   final cycleRemainingDays = cycleRemainingDaysRaw <= 0 ? 1 : cycleRemainingDaysRaw;
 
   return BudgetMath.compute(

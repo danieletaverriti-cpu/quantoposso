@@ -161,4 +161,48 @@ void main() {
       expect(s.todayRemaining, closeTo(1, 0.001));
     });
   });
+
+  group('giorni rimasti nella settimana', () {
+    int weekDays(DateTime d) => BudgetMath.compute(
+          today: d,
+          monthlyIncome: 1000,
+          fixedExpensesTotal: 600,
+          goalMonthlySaving: 100,
+          variableSpentThisMonth: 0,
+          cycleTotalDays: 30,
+          cycleRemainingDays: 10,
+        ).remainingDaysInWeek;
+
+    test('venerdi 27/11: 3 giorni (ven, sab, dom)', () {
+      expect(weekDays(DateTime(2026, 11, 27)), 3);
+    });
+
+    test('lunedi 23/11: 7 giorni', () {
+      expect(weekDays(DateTime(2026, 11, 23)), 7);
+    });
+
+    test('domenica 29/11: 1 giorno', () {
+      expect(weekDays(DateTime(2026, 11, 29)), 1);
+    });
+
+    test('la settimana del cambio ora legale (lunedi 23/03 e domenica 29/03) non perde giorni', () {
+      expect(weekDays(DateTime(2026, 3, 23)), 7);
+      expect(weekDays(DateTime(2026, 3, 29)), 1);
+      expect(weekDays(DateTime(2026, 10, 19)), 7);
+      expect(weekDays(DateTime(2026, 10, 25)), 1);
+    });
+
+    test('la quota settimanale e quota giornaliera x giorni rimasti', () {
+      final s = BudgetMath.compute(
+        today: DateTime(2026, 11, 27),
+        monthlyIncome: 1000,
+        fixedExpensesTotal: 600,
+        goalMonthlySaving: 100,
+        variableSpentThisMonth: 0,
+        cycleTotalDays: 30,
+        cycleRemainingDays: 10,
+      );
+      expect(s.weekRemaining, closeTo(90, 0.001)); // 30 x 3
+    });
+  });
 }

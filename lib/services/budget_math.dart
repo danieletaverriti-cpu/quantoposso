@@ -37,19 +37,6 @@ class BudgetSnapshot {
 }
 
 class BudgetMath {
-  static DateTime _startOfWeek(DateTime d) {
-    final day = DateTime(d.year, d.month, d.day);
-    final diff = day.weekday - DateTime.monday;
-    return day.subtract(Duration(days: diff));
-  }
-
-  static DateTime _endOfWeek(DateTime d) {
-    final start = _startOfWeek(d);
-    return start.add(
-      const Duration(days: 6, hours: 23, minutes: 59, seconds: 59),
-    );
-  }
-
   static double _r2(double v) => double.parse(v.toStringAsFixed(2));
 
   static bool _sameDay(DateTime a, DateTime b) =>
@@ -126,8 +113,8 @@ class BudgetMath {
     // La spesa di oggi si toglie UNA volta sola.
     final todayRemaining = plannedToday - variableSpentToday;
 
-    final endWeek = _endOfWeek(now);
-    final remainingDaysInWeek = endWeek.difference(now).inDays + 1;
+    // Giorni rimasti fino a domenica compresa (oggi incluso).
+    final remainingDaysInWeek = DateTime.sunday - now.weekday + 1;
 
     final weekRemaining = dayAllowance * remainingDaysInWeek;
 

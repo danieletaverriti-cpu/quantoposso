@@ -52,6 +52,7 @@ bool get isProActive {
 
     profile = repo.getProfile();
     
+    await _syncSalaryCycle();
     await IapService.instance.init(this);
 
     notifyListeners();
@@ -179,6 +180,8 @@ Future<void> importBackup(Map<String, dynamic> data) async {
 
   // Ricarica tutto da Hive
   await refresh();
+  await _syncSalaryCycle();
+  notifyListeners();
 }
 // Expenses
   Future<void> addExpense(Expense e) async {
@@ -208,6 +211,7 @@ Future<void> importBackup(Map<String, dynamic> data) async {
   Future<void> addIncome(Income i) async {
   await repo.upsertIncome(i);
   incomes = repo.getIncomes();
+  await _syncSalaryCycle();
   await _rescheduleNotificationsSafe();
 
   if (isProActive) {
@@ -220,6 +224,7 @@ Future<void> importBackup(Map<String, dynamic> data) async {
   Future<void> deleteIncome(String id) async {
   await repo.deleteIncome(id);
   incomes = repo.getIncomes();
+  await _syncSalaryCycle();
   await _rescheduleNotificationsSafe();
 
   if (isProActive) {
@@ -332,28 +337,42 @@ Future<void> addFixed(FixedExpense e) async {
 
   notifyListeners();
 }
-  double _spentToday({
-  required int cycleRemainingDays,
-}) {
-  final now = DateTime.now();
-  final start = DateTime(now.year, now.month, now.day);
-  final end = start.add(const Duration(days: 1));
+  /// Il ciclo reale parte dall'ultimo stipendio presente nell'elenco entrate
+  /// (regola dei 20 giorni: vedi SalaryCycleService.latestCycleStart).
+  /// Si ricalcola dopo ogni aggiunta, modifica o eliminazione di entrate.
+  Future<void> _syncSalaryCycle() async {
+    final start = SalaryCycleService.latestCycleStart(incomes);
 
-  return expenses
-      .where((e) =>
-          e.date.isAfter(start.subtract(const Duration(seconds: 1))) &&
-          e.date.isBefore(end))
-      .fold<double>(0.0, (sum, e) {
-        switch (e.impact) {
-          case ExpenseImpact.daily:
-            return sum + e.amount;
-          case ExpenseImpact.weekly:
-            return sum + (e.amount / 7.0);
-          case ExpenseImpact.cycle:
-            return sum + (e.amount / cycleRemainingDays);
-        }
-      });
-}
+    final iso = settings.lastSalaryDateIso;
+    final current = iso == null ? null : DateTime.tryParse(iso);
+
+    final SettingsModel updated;
+
+    if (start == null) {
+      // Nessuno stipendio: si torna al giorno di paga impostato.
+      if (!settings.useRealSalaryCycle && iso == null) return;
+
+      updated = settings.copyWith(
+        useRealSalaryCycle: false,
+        clearLastSalaryDateIso: true,
+      );
+    } else {
+      final sameDay = current != null &&
+          current.year == start.year &&
+          current.month == start.month &&
+          current.day == start.day;
+
+      if (sameDay && settings.useRealSalaryCycle) return;
+
+      updated = settings.copyWith(
+        lastSalaryDateIso: start.toIso8601String(),
+        useRealSalaryCycle: true,
+      );
+    }
+
+    await repo.saveSettings(updated);
+    settings = updated;
+  }
 
   Future<void> _rescheduleNotificationsSafe() async {
   try {
@@ -372,11 +391,7 @@ Future<void> addFixed(FixedExpense e) async {
       cycle.start.day,
     );
 
-    final cycleEndExclusive = DateTime(
-      cycle.end.year,
-      cycle.end.month,
-      cycle.end.day,
-    ).add(const Duration(days: 1));
+    final cycleEndExclusive = SalaryCycleService.addDays(cycle.end, 1);
 
     final monthlyIncome = incomes
         .where((i) =>
@@ -391,13 +406,15 @@ Future<void> addFixed(FixedExpense e) async {
     final fixedTotal = fixed.fold<double>(0.0, (sum, f) => sum + f.amount);
 
     final todayStart = DateTime(now.year, now.month, now.day);
-    final cycleTotalDays = cycle.end.difference(cycle.start).inDays + 1;
-    final cycleRemainingDaysRaw = cycle.end.difference(todayStart).inDays + 1;
+    final cycleTotalDays = SalaryCycleService.daysBetween(cycle.start, cycle.end) + 1;
+    final cycleRemainingDaysRaw = SalaryCycleService.daysBetween(todayStart, cycle.end) + 1;
     final cycleRemainingDays =
         cycleRemainingDaysRaw <= 0 ? 1 : cycleRemainingDaysRaw;
 
-    final spentToday = _spentToday(
-      cycleRemainingDays: cycleRemainingDays,
+    final spentToday = BudgetMath.spentTodayWeighted(
+      expenses,
+      now,
+      cycleRemainingDays,
     );
 
     final snap = BudgetMath.compute(
@@ -476,11 +493,7 @@ Future<void> addFixed(FixedExpense e) async {
     cycle.start.day,
   );
 
-  final cycleEndExclusive = DateTime(
-    cycle.end.year,
-    cycle.end.month,
-    cycle.end.day,
-  ).add(const Duration(days: 1));
+  final cycleEndExclusive = SalaryCycleService.addDays(cycle.end, 1);
 
   final monthlyIncome = incomes
       .where((i) =>
@@ -495,14 +508,16 @@ Future<void> addFixed(FixedExpense e) async {
   final fixedTotal = fixed.fold<double>(0.0, (sum, f) => sum + f.amount);
 
   final todayStart = DateTime(now.year, now.month, now.day);
-  final cycleTotalDays = cycle.end.difference(cycle.start).inDays + 1;
-  final cycleRemainingDaysRaw = cycle.end.difference(todayStart).inDays + 1;
+  final cycleTotalDays = SalaryCycleService.daysBetween(cycle.start, cycle.end) + 1;
+  final cycleRemainingDaysRaw = SalaryCycleService.daysBetween(todayStart, cycle.end) + 1;
   final cycleRemainingDays =
       cycleRemainingDaysRaw <= 0 ? 1 : cycleRemainingDaysRaw;
 
-  final spentToday = _spentToday(
-    cycleRemainingDays: cycleRemainingDays,
-  );
+  final spentToday = BudgetMath.spentTodayWeighted(
+      expenses,
+      now,
+      cycleRemainingDays,
+    );
 
   return BudgetMath.compute(
     today: now,

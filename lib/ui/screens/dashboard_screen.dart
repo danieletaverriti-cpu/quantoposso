@@ -82,7 +82,7 @@ Future<void> _pickAvatar() async {
   required DateTime cycleStart,
   required DateTime cycleEnd,
 }) {
-  final totalDays = cycleEnd.difference(cycleStart).inDays + 1;
+  final totalDays = SalaryCycleService.daysBetween(cycleStart, cycleEnd) + 1;
   final base = totalDays ~/ 4;
   final rem = totalDays % 4;
 
@@ -93,7 +93,7 @@ Future<void> _pickAvatar() async {
 
   for (int i = 0; i < 4; i++) {
     final start = cursor;
-    final end = cursor.add(Duration(days: sizes[i] - 1));
+    final end = SalaryCycleService.addDays(cursor, sizes[i] - 1);
 
     out.add(
       _WeekRange(
@@ -103,7 +103,7 @@ Future<void> _pickAvatar() async {
       ),
     );
 
-    cursor = end.add(const Duration(days: 1));
+    cursor = SalaryCycleService.addDays(end, 1);
   }
 
   return out;
@@ -175,16 +175,18 @@ String two(int n) => n.toString().padLeft(2, '0');
 final cycleLabel =
     '${two(cycle.start.day)}/${two(cycle.start.month)} → ${two(cycle.end.day)}/${two(cycle.end.month)}';
 
+// Il ciclo finisce il giorno prima dello stipendio: si dice quando riparte.
+final nextCycleStart =
+    DateTime(cycle.end.year, cycle.end.month, cycle.end.day + 1);
+final nextCycleLabel =
+    '${two(nextCycleStart.day)}/${two(nextCycleStart.month)}';
+
 final cycleStart = DateTime(
   cycle.start.year,
   cycle.start.month,
   cycle.start.day,
 );
-final cycleEndExclusive = DateTime(
-  cycle.end.year,
-  cycle.end.month,
-  cycle.end.day,
-).add(const Duration(days: 1));
+final cycleEndExclusive = SalaryCycleService.addDays(cycle.end, 1);
 
        final incomeTotal = state.incomes
     .where(
@@ -203,35 +205,22 @@ final cycleEndExclusive = DateTime(
     .fold<double>(0.0, (sum, e) => sum + e.amount);
 
         final todayStart = DateTime(now.year, now.month, now.day);
-        final tomorrowStart = todayStart.add(const Duration(days: 1));
         final remainingDaysInCycle =
-    cycle.end.difference(todayStart).inDays + 1;
-        final cycleRemainingDaysRaw = cycle.end.difference(todayStart).inDays + 1;
-final cycleRemainingDays = cycleRemainingDaysRaw <= 0 ? 1 : cycleRemainingDaysRaw;
+            SalaryCycleService.daysBetween(todayStart, cycle.end) + 1;
+        final cycleRemainingDays = remainingDaysInCycle <= 0 ? 1 : remainingDaysInCycle;
 
-final spentToday = state.expenses
-    .where(
-      (e) =>
-          e.date.isAfter(todayStart.subtract(const Duration(seconds: 1))) &&
-          e.date.isBefore(tomorrowStart),
-    )
-    .fold<double>(0.0, (sum, e) {
-      switch (e.impact) {
-        case ExpenseImpact.daily:
-          return sum + e.amount;
-        case ExpenseImpact.weekly:
-          return sum + (e.amount / 7.0);
-        case ExpenseImpact.cycle:
-          return sum + (e.amount / cycleRemainingDays);
-      }
-    });
+        final spentToday = BudgetMath.spentTodayWeighted(
+          state.expenses,
+          now,
+          cycleRemainingDays,
+        );
 
         final fixedTotal =
             state.fixed.fold<double>(0.0, (sum, f) => sum + f.amount);
 
         final saving = state.settings.monthlySaving.toDouble();
 
-        final cycleTotalDays = cycle.end.difference(cycle.start).inDays + 1;
+        final cycleTotalDays = SalaryCycleService.daysBetween(cycle.start, cycle.end) + 1;
         
 
        final snap = BudgetMath.compute(
@@ -328,13 +317,13 @@ final dailyBudgetBase =
 for (final r in ranges) {
   final start = DateTime(r.start.year, r.start.month, r.start.day);
   final endExclusive =
-      DateTime(r.end.year, r.end.month, r.end.day).add(const Duration(days: 1));
+      SalaryCycleService.addDays(r.end, 1);
 
 final isPast = r.weekIndex < currentWeek;
 final isFuture = r.weekIndex > currentWeek;
 
 
-  final weekDays = r.end.difference(r.start).inDays + 1;
+  final weekDays = SalaryCycleService.daysBetween(r.start, r.end) + 1;
   final baseWeekBudget = dailyBudgetBase * weekDays;
 
   final spentWeek = _spentForWeekBox(
@@ -478,7 +467,7 @@ Container(
       const SizedBox(width: 8),
       Expanded(
         child: Text(
-          'Ciclo stipendio: $cycleLabel',
+          'Ciclo stipendio: $cycleLabel · nuovo ciclo il $nextCycleLabel',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: Colors.white,
             fontWeight: FontWeight.w800,
