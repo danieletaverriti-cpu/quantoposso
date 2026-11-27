@@ -243,12 +243,12 @@ final spentToday = state.expenses
   cycleTotalDays: cycleTotalDays,
   cycleRemainingDays: cycleRemainingDays,
   variableSpentToday: spentToday,
+  variableSpentTodayFull: BudgetMath.spentTodayFull(state.expenses, now),
 );
 
       final daysLeft = remainingDaysInCycle <= 0 ? 1 : remainingDaysInCycle;
 
-        final dayAllowance = snap.dayAllowance;
-        final remainingToday = dayAllowance - spentToday;
+        final remainingToday = snap.todayRemaining;
 
         final variableBudget = snap.monthBudget;
         final monthProgress = variableBudget <= 0

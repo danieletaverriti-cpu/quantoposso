@@ -132,17 +132,6 @@ Future<void> _clearAvatar() async {
     return double.tryParse(cleaned.replaceAll(',', '.'));
   }
 
-  double _spentToday() {
-    final now = DateTime.now();
-    final start = DateTime(now.year, now.month, now.day);
-    final end = start.add(const Duration(days: 1));
-    return widget.state.expenses
-        .where((e) =>
-            e.date.isAfter(start.subtract(const Duration(seconds: 1))) &&
-            e.date.isBefore(end))
-        .fold<double>(0.0, (s, e) => s + e.amount);
-  }
-
   BudgetSnapshot _computeBudget() {
   final now = DateTime.now();
 
@@ -188,15 +177,21 @@ Future<void> _clearAvatar() async {
     variableSpentThisMonth: spentCycle,
     cycleTotalDays: cycleTotalDays,
     cycleRemainingDays: cycleRemainingDays,
-    variableSpentToday: _spentToday(),
+    variableSpentToday: BudgetMath.spentTodayWeighted(
+      widget.state.expenses,
+      now,
+      cycleRemainingDays,
+    ),
+    variableSpentTodayFull: BudgetMath.spentTodayFull(
+      widget.state.expenses,
+      now,
+    ),
   );
 }
 
   Future<void> _applyAllSchedules(SettingsModel s) async {
     final snap = _computeBudget();
-    final dayAllowance = snap.dayAllowance;
-    final spentToday = _spentToday();
-    final todayRemaining = dayAllowance - spentToday;
+    final todayRemaining = snap.todayRemaining;
 
     // Mattina
     if (s.morningBudgetEnabled) {
@@ -214,8 +209,8 @@ Future<void> _clearAvatar() async {
       await NotificationsService.instance.scheduleEveningStatus(
         hour: s.eveningStatusHour,
         minute: s.eveningStatusMinute,
-        dayAllowance: dayAllowance,
-        spentToday: spentToday,
+        dayAllowance: snap.plannedToday,
+        spentToday: snap.spentToday,
       );
     } else {
       await NotificationsService.instance.cancelEveningStatus();

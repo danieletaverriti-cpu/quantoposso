@@ -409,6 +409,7 @@ Future<void> addFixed(FixedExpense e) async {
       cycleTotalDays: cycleTotalDays,
       cycleRemainingDays: cycleRemainingDays,
       variableSpentToday: spentToday,
+      variableSpentTodayFull: BudgetMath.spentTodayFull(expenses, now),
     );
 
     final dayAllowance = snap.dayAllowance;
@@ -427,7 +428,7 @@ Future<void> addFixed(FixedExpense e) async {
       await NotificationsService.instance.scheduleEveningStatus(
         hour: settings.eveningStatusHour,
         minute: settings.eveningStatusMinute,
-        dayAllowance: dayAllowance,
+        dayAllowance: snap.plannedToday,
         spentToday: spentToday,
       );
     } else {
@@ -512,6 +513,7 @@ Future<void> addFixed(FixedExpense e) async {
     cycleTotalDays: cycleTotalDays,
     cycleRemainingDays: cycleRemainingDays,
     variableSpentToday: spentToday,
+    variableSpentTodayFull: BudgetMath.spentTodayFull(expenses, now),
   );
 }
 

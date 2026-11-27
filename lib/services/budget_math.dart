@@ -1,10 +1,23 @@
+import '../data/models.dart';
+
 class BudgetSnapshot {
   final double monthBudget;
   final double monthRemaining;
 
-  final double dayAllowance; // media da oggi a fine ciclo
+  /// Media giornaliera da oggi a fine ciclo, con ciò che resta ADESSO
+  /// (le spese di oggi sono già state tolte da monthRemaining).
+  final double dayAllowance;
+
+  /// Quota prevista per oggi PRIMA di contare le spese di oggi.
+  final double plannedToday;
+
   final double weekRemaining; // quota giornaliera * giorni rimasti settimana
 
+  /// Quanto pesano le spese di oggi sulla quota di oggi
+  /// (giornaliera = tutto, settimanale = 1/7, straordinaria = 1/giorni rimasti).
+  final double spentToday;
+
+  /// QUANTO PUOI ANCORA SPENDERE OGGI.
   final double todayRemaining;
 
   final int remainingDaysInMonth; // per compatibilità: ora = giorni rimasti nel ciclo
@@ -14,7 +27,9 @@ class BudgetSnapshot {
     required this.monthBudget,
     required this.monthRemaining,
     required this.dayAllowance,
+    required this.plannedToday,
     required this.weekRemaining,
+    required this.spentToday,
     required this.todayRemaining,
     required this.remainingDaysInMonth,
     required this.remainingDaysInWeek,
@@ -37,30 +52,79 @@ class BudgetMath {
 
   static double _r2(double v) => double.parse(v.toStringAsFixed(2));
 
+  static bool _sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  /// Totale speso oggi, per intero (senza pesi).
+  static double spentTodayFull(List<Expense> expenses, DateTime today) {
+    return expenses
+        .where((e) => _sameDay(e.date, today))
+        .fold<double>(0.0, (s, e) => s + e.amount);
+  }
+
+  /// Peso delle spese di oggi sulla quota di oggi:
+  /// giornaliera = per intero, settimanale = 1/7,
+  /// straordinaria = divisa sui giorni rimasti del ciclo.
+  static double spentTodayWeighted(
+    List<Expense> expenses,
+    DateTime today,
+    int cycleRemainingDays,
+  ) {
+    final days = cycleRemainingDays <= 0 ? 1 : cycleRemainingDays;
+
+    return expenses.where((e) => _sameDay(e.date, today)).fold<double>(0.0,
+        (s, e) {
+      switch (e.impact) {
+        case ExpenseImpact.daily:
+          return s + e.amount;
+        case ExpenseImpact.weekly:
+          return s + (e.amount / 7.0);
+        case ExpenseImpact.cycle:
+          return s + (e.amount / days);
+      }
+    });
+  }
+
   static BudgetSnapshot compute({
     required DateTime today,
     required double monthlyIncome,
     required double fixedExpensesTotal,
     required double goalMonthlySaving,
+
+    /// Tutte le spese variabili del ciclo, per intero (oggi comprese).
     required double variableSpentThisMonth,
 
-    // nuovi: ciclo stipendio
+    // ciclo stipendio
     int? cycleTotalDays,
     int? cycleRemainingDays,
 
-    // opzionale
+    /// Peso delle spese di oggi (vedi spentTodayWeighted).
     double variableSpentToday = 0.0,
+
+    /// Totale delle spese di oggi per intero (vedi spentTodayFull).
+    /// Se manca, si assume uguale a variableSpentToday.
+    double? variableSpentTodayFull,
   }) {
     final now = DateTime(today.year, today.month, today.day);
 
     final monthBudget = monthlyIncome - fixedExpensesTotal - goalMonthlySaving;
     final monthRemaining = monthBudget - variableSpentThisMonth;
 
-    final remainingDaysInCycle = (cycleRemainingDays ?? 1) <= 0
-        ? 1
-        : cycleRemainingDays!;
+    final rawDays = cycleRemainingDays ?? 1;
+    final remainingDaysInCycle = rawDays <= 0 ? 1 : rawDays;
 
+    final fullToday = variableSpentTodayFull ?? variableSpentToday;
+
+    // Media da oggi a fine ciclo, con ciò che resta ora.
     final dayAllowance = monthRemaining / remainingDaysInCycle;
+
+    // Quota prevista per oggi: come se oggi non avessi ancora speso nulla.
+    // (monthRemaining ha già tolto le spese di oggi, quindi le rimettiamo.)
+    final plannedToday = (monthRemaining + fullToday) / remainingDaysInCycle;
+
+    // Oggi reale = quota prevista - peso di ciò che hai speso oggi.
+    // La spesa di oggi si toglie UNA volta sola.
+    final todayRemaining = plannedToday - variableSpentToday;
 
     final endWeek = _endOfWeek(now);
     final remainingDaysInWeek = endWeek.difference(now).inDays + 1;
@@ -71,8 +135,10 @@ class BudgetMath {
       monthBudget: _r2(monthBudget),
       monthRemaining: _r2(monthRemaining),
       dayAllowance: _r2(dayAllowance),
+      plannedToday: _r2(plannedToday),
       weekRemaining: _r2(weekRemaining),
-      todayRemaining: _r2(dayAllowance - variableSpentToday),
+      spentToday: _r2(variableSpentToday),
+      todayRemaining: _r2(todayRemaining),
       remainingDaysInMonth: remainingDaysInCycle,
       remainingDaysInWeek: remainingDaysInWeek,
     );
