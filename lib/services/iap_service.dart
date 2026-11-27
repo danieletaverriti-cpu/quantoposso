@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:in_app_purchase/in_app_purchase.dart';
 
@@ -8,7 +9,11 @@ class IapService {
   IapService._();
   static final IapService instance = IapService._();
 
-  static const String monthlyId = 'quantoposso_pro_monthly_v2';
+  // Su App Store Connect il mensile e' stato creato con un refuso nell'ID
+  // (non modificabile). Su Android l'ID e' quello corretto.
+  static final String monthlyId = Platform.isIOS
+      ? 'quantoposso_pro_montlhy_v2'
+      : 'quantoposso_pro_monthly_v2';
   static const String yearlyId = 'quantoposso_pro_yearly_v2';
 
   final InAppPurchase _iap = InAppPurchase.instance;
