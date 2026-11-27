@@ -223,4 +223,88 @@ void main() {
       expect(c.end, DateTime(2026, 3, 29));
     });
   });
+
+  group('giorno di paga 29, 30, 31 nei mesi corti', () {
+    SalaryCycleRange stima(DateTime oggi, int giorno) =>
+        SalaryCycleService.estimateCycle(today: oggi, paydayDay: giorno);
+
+    test('giorno 31, oggi 28/02: e il giorno di paga, il ciclo parte oggi', () {
+      final c = stima(DateTime(2026, 2, 28), 31);
+      expect(c.start, DateTime(2026, 2, 28));
+      expect(c.end, DateTime(2026, 3, 30)); // il prossimo e il 31/03
+    });
+
+    test('giorno 31, oggi 30/04: il ciclo parte oggi e finisce il 30/05', () {
+      final c = stima(DateTime(2026, 4, 30), 31);
+      expect(c.start, DateTime(2026, 4, 30));
+      expect(c.end, DateTime(2026, 5, 30));
+    });
+
+    test('giorno 31, oggi 31/03: ciclo 31/03 - 29/04', () {
+      final c = stima(DateTime(2026, 3, 31), 31);
+      expect(c.start, DateTime(2026, 3, 31));
+      expect(c.end, DateTime(2026, 4, 29));
+    });
+
+    test('giorno 31, oggi 15/03: il ciclo e partito il 28/02 e dura fino al 30/03', () {
+      final c = stima(DateTime(2026, 3, 15), 31);
+      expect(c.start, DateTime(2026, 2, 28));
+      expect(c.end, DateTime(2026, 3, 30));
+    });
+
+    test('ciclo reale partito il 31/01: finisce il 27/02, poi riparte il 28/02', () {
+      final iso = DateTime(2026, 1, 31).toIso8601String();
+
+      final dentro = SalaryCycleService.estimateCycle(
+        today: DateTime(2026, 2, 15),
+        paydayDay: 31,
+        lastSalaryDateIso: iso,
+        useRealSalaryCycle: true,
+      );
+      expect(dentro.start, DateTime(2026, 1, 31));
+      expect(dentro.end, DateTime(2026, 2, 27));
+
+      final dopo = SalaryCycleService.estimateCycle(
+        today: DateTime(2026, 2, 28),
+        paydayDay: 31,
+        lastSalaryDateIso: iso,
+        useRealSalaryCycle: true,
+      );
+      expect(dopo.start, DateTime(2026, 2, 28));
+      expect(dopo.end, DateTime(2026, 3, 30));
+    });
+
+    test('i cicli consecutivi con giorno 31 non lasciano buchi ne si sovrappongono', () {
+      var oggi = DateTime(2026, 1, 15);
+      DateTime? fineStorica;
+
+      for (var i = 0; i < 14; i++) {
+        final c = stima(oggi, 31);
+        if (fineStorica != null) {
+          expect(c.start, SalaryCycleService.addDays(fineStorica, 1));
+        }
+        fineStorica = c.end;
+        oggi = SalaryCycleService.addDays(c.end, 1);
+      }
+    });
+
+    test('per ogni giorno di paga e ogni giorno del 2026 il ciclo contiene oggi e dura 28-31 giorni', () {
+      final problemi = <String>[];
+
+      for (var giorno = 1; giorno <= 31; giorno++) {
+        var d = DateTime(2026, 1, 1);
+        while (d.year == 2026) {
+          final c = stima(d, giorno);
+          final contiene = !d.isBefore(c.start) && !d.isAfter(c.end);
+          final durata = SalaryCycleService.daysBetween(c.start, c.end) + 1;
+          if (!contiene || durata < 28 || durata > 31) {
+            problemi.add('paga $giorno, oggi $d -> ${c.start} / ${c.end}');
+          }
+          d = SalaryCycleService.addDays(d, 1);
+        }
+      }
+
+      expect(problemi, isEmpty);
+    });
+  });
 }

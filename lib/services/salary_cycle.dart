@@ -13,6 +13,13 @@ class SalaryCycleRange {
 }
 
 class SalaryCycleService {
+  /// Ciclo che contiene [today].
+  ///
+  /// Con uno stipendio reale registrato il primo ciclo parte da quella data;
+  /// poi (o senza stipendio registrato) il ciclo si stima dal giorno di paga.
+  /// Il giorno di paga 29, 30 o 31 nei mesi piu' corti cade sull'ultimo
+  /// giorno del mese (es. giorno 31: 28/02, 30/04), e il mese dopo torna
+  /// al giorno vero (31/03).
   static SalaryCycleRange estimateCycle({
     required DateTime today,
     required int paydayDay,
@@ -26,11 +33,8 @@ class SalaryCycleService {
       if (parsed != null) {
         final realStart = DateTime(parsed.year, parsed.month, parsed.day);
 
-        final nextMonth = realStart.month == 12 ? 1 : realStart.month + 1;
-        final nextYear =
-            realStart.month == 12 ? realStart.year + 1 : realStart.year;
-
-        final nextCycleStart = _safeDate(nextYear, nextMonth, realStart.day);
+        final nextCycleStart =
+            _safeDate(realStart.year, realStart.month + 1, realStart.day);
         final realEnd = addDays(nextCycleStart, -1);
 
         if (!normalizedToday.isBefore(realStart) &&
@@ -43,64 +47,37 @@ class SalaryCycleService {
         }
 
         if (normalizedToday.isAfter(realEnd)) {
-          DateTime start;
-
-          if (normalizedToday.day >= realStart.day) {
-            start = _safeDate(
-              normalizedToday.year,
-              normalizedToday.month,
-              realStart.day,
-            );
-          } else {
-            final prevMonth =
-                normalizedToday.month == 1 ? 12 : normalizedToday.month - 1;
-            final prevYear = normalizedToday.month == 1
-                ? normalizedToday.year - 1
-                : normalizedToday.year;
-            start = _safeDate(prevYear, prevMonth, realStart.day);
-          }
-
-          final nextEstimatedMonth = start.month == 12 ? 1 : start.month + 1;
-          final nextEstimatedYear =
-              start.month == 12 ? start.year + 1 : start.year;
-          final nextEstimatedStart =
-              _safeDate(nextEstimatedYear, nextEstimatedMonth, start.day);
-          final end = addDays(nextEstimatedStart, -1);
-
-          return SalaryCycleRange(
-            start: start,
-            end: end,
-            isEstimated: false,
-          );
+          // Dopo il primo ciclo reale si continua con lo stesso giorno.
+          return _cycleAround(normalizedToday, realStart.day,
+              isEstimated: false);
         }
       }
     }
 
-    final safePayday = paydayDay.clamp(1, 31);
+    return _cycleAround(normalizedToday, paydayDay.clamp(1, 31),
+        isEstimated: true);
+  }
 
-    DateTime start;
+  /// Ciclo mensile con inizio nel giorno [day] che contiene [today].
+  static SalaryCycleRange _cycleAround(
+    DateTime today,
+    int day, {
+    required bool isEstimated,
+  }) {
+    final thisMonthStart = _safeDate(today.year, today.month, day);
 
-    if (normalizedToday.day >= safePayday) {
-      start = _safeDate(normalizedToday.year, normalizedToday.month, safePayday);
-    } else {
-      final prevMonth =
-          normalizedToday.month == 1 ? 12 : normalizedToday.month - 1;
-      final prevYear = normalizedToday.month == 1
-          ? normalizedToday.year - 1
-          : normalizedToday.year;
-      start = _safeDate(prevYear, prevMonth, safePayday);
-    }
+    final start = today.isBefore(thisMonthStart)
+        ? _safeDate(today.year, today.month - 1, day)
+        : thisMonthStart;
 
-    final nextMonth = start.month == 12 ? 1 : start.month + 1;
-    final nextYear = start.month == 12 ? start.year + 1 : start.year;
-
-    final nextCycleStart = _safeDate(nextYear, nextMonth, safePayday);
-    final end = addDays(nextCycleStart, -1);
+    // Il prossimo inizio si calcola dal giorno di paga vero, non da quello
+    // eventualmente accorciato di [start] (es. 28/02 -> 31/03, non 28/03).
+    final nextStart = _safeDate(start.year, start.month + 1, day);
 
     return SalaryCycleRange(
       start: start,
-      end: end,
-      isEstimated: true,
+      end: addDays(nextStart, -1),
+      isEstimated: isEstimated,
     );
   }
 

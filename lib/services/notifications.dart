@@ -16,6 +16,15 @@ class NotificationsService {
   static const int _testId = 9999;
   static const int _debugId = 8888;
 
+  // Le notifiche con un numero dentro (budget di oggi) non si ripetono ogni
+  // giorno con lo stesso testo: se ne programmano una per ciascuno dei
+  // prossimi giorni, ognuna con il suo numero. Ogni apertura dell'app le
+  // ricalcola. Gli ID da 1000 a 1002 erano le vecchie notifiche ripetute.
+  static const int _daysAhead = 7;
+  static const int _morningDaysBase = 2000; // 2000..2006
+  static const int _dailyDaysBase = 2100; // 2100..2106
+  static const int _eveningDaysBase = 2200; // 2200..2206
+
   // -------------------- CHANNELS --------------------
   static const String _morningChannelId = 'morning_budget';
   static const String _eveningChannelId = 'evening_status';
@@ -197,10 +206,21 @@ class NotificationsService {
 
   // -------------------- CANCEL --------------------
 
-  Future<void> cancelMorningBudget() async => _plugin.cancel(id: _morningId);
+  Future<void> _cancelDays(int base) async {
+    for (var i = 0; i < _daysAhead; i++) {
+      await _plugin.cancel(id: base + i);
+    }
+  }
 
-  Future<void> cancelEveningStatus() async =>
-      _plugin.cancel(id: _eveningStatusId);
+  Future<void> cancelMorningBudget() async {
+    await _plugin.cancel(id: _morningId); // vecchia notifica ripetuta
+    await _cancelDays(_morningDaysBase);
+  }
+
+  Future<void> cancelEveningStatus() async {
+    await _plugin.cancel(id: _eveningStatusId); // vecchia notifica ripetuta
+    await _cancelDays(_eveningDaysBase);
+  }
 
   Future<void> cancelExpenseReminder() async =>
       _plugin.cancel(id: _expenseReminderId);
@@ -209,6 +229,7 @@ class NotificationsService {
   Future<void> cancelAllBudgetNotifications() async {
     await cancelMorningBudget();
     await cancelEveningStatus();
+    await cancelDailyReminder();
     await cancelExpenseReminder();
   }
 
@@ -253,80 +274,122 @@ class NotificationsService {
     return scheduled;
   }
 
+  /// Programma una notifica per ciascuno dei prossimi giorni (oggi compreso,
+  /// se l'orario non e' ancora passato). [bodyFor] riceve lo scarto in giorni
+  /// da oggi (0 = oggi) e restituisce il testo di quel giorno.
+  Future<void> _scheduleNextDays({
+    required int baseId,
+    required int hour,
+    required int minute,
+    required NotificationDetails details,
+    required String Function(int dayOffset) bodyFor,
+  }) async {
+    final now = tz.TZDateTime.now(tz.local);
+
+    for (var i = 0; i < _daysAhead; i++) {
+      // Giorno + i sul calendario (non +24 ore: cosi' l'ora legale non conta).
+      final when = tz.TZDateTime(
+        tz.local,
+        now.year,
+        now.month,
+        now.day + i,
+        hour,
+        minute,
+      );
+      if (!when.isAfter(now)) continue;
+
+      await _plugin.zonedSchedule(
+        id: baseId + i,
+        title: 'Quanto Posso',
+        body: bodyFor(i),
+        scheduledDate: when,
+        notificationDetails: details,
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        payload: payloadOpenAddExpense,
+      );
+    }
+  }
+
+  /// Testo "oggi puoi spendere": [amount] null = giorno oltre la fine del ciclo.
+  String _budgetBody(double? amount, {String emoji = '💡'}) {
+    if (amount == null) {
+      return 'Apri Quanto Posso per vedere quanto puoi spendere oggi $emoji'.trimRight();
+    }
+    if (amount < 0) {
+      return 'Sei sopra budget di ~ ${_euro(-amount)}€: oggi meglio andarci piano ⚠️';
+    }
+    return 'Oggi puoi spendere ~ ${_euro(amount)}€ $emoji'.trimRight();
+  }
+
   String _euro(double v) => v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2);
 
   // -------------------- MATTINA: BUDGET DI OGGI --------------------
 
+  /// [amounts]: quota di ciascun giorno, indice 0 = oggi
+  /// (vedi BudgetMath.projectedDailyAmounts).
   Future<void> scheduleMorningBudget({
-  required int hour,
-  required int minute,
-  required double todayRemaining,
-}) async {
-  final when = _nextInstance(hour, minute);
+    required int hour,
+    required int minute,
+    required List<double?> amounts,
+  }) async {
+    await cancelMorningBudget();
+    await _scheduleNextDays(
+      baseId: _morningDaysBase,
+      hour: hour,
+      minute: minute,
+      details: _morningDetails(),
+      bodyFor: (i) => _budgetBody(i < amounts.length ? amounts[i] : null),
+    );
+  }
 
-  await _plugin.zonedSchedule(
-    id: _morningId,
-    title: 'Quanto Posso',
-    body: 'Oggi puoi spendere ~ ${_euro(todayRemaining)}€ 💡',
-    scheduledDate: when,
-    notificationDetails: _morningDetails(),
-    androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-    matchDateTimeComponents: DateTimeComponents.time,
-    payload: payloadOpenAddExpense,
-  );
-}
 // -------------------- LEGACY (usato da state.dart) --------------------
 /// NON rimuovere: serve per compatibilità con state.dart
 Future<void> scheduleDailyBudgetReminder({
   required int hour,
   required int minute,
-  required double dayAllowance,
-  double? todayRemaining,
+  required List<double?> amounts,
 }) async {
-  final when = _nextInstance(hour, minute);
-  final today = todayRemaining ?? dayAllowance;
-
-  await _plugin.zonedSchedule(
-    id: _dailyId,
-    title: 'Quanto Posso',
-    body: 'Oggi puoi spendere ~ ${_euro(today)}€',
-    scheduledDate: when,
-    notificationDetails: _dailyDetails(),
-    androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-    matchDateTimeComponents: DateTimeComponents.time,
-    payload: payloadOpenAddExpense,
+  await cancelDailyReminder();
+  await _scheduleNextDays(
+    baseId: _dailyDaysBase,
+    hour: hour,
+    minute: minute,
+    details: _dailyDetails(),
+    bodyFor: (i) => _budgetBody(i < amounts.length ? amounts[i] : null, emoji: ''),
   );
 }
 
 Future<void> cancelDailyReminder() async {
-  await _plugin.cancel(id: _dailyId);
+  await _plugin.cancel(id: _dailyId); // vecchia notifica ripetuta
+  await _cancelDays(_dailyDaysBase);
 }
   // -------------------- SERA: ESITO GIORNATA --------------------
 
+  /// Oggi: esito reale (quota prevista e speso). Giorni successivi: testo
+  /// generico, perche' non si sa ancora come andra'.
   Future<void> scheduleEveningStatus({
     required int hour,
     required int minute,
     required double dayAllowance,
     required double spentToday,
   }) async {
-    final when = _nextInstance(hour, minute);
+    await cancelEveningStatus();
 
     final inBudget = spentToday <= dayAllowance;
     final diff = (dayAllowance - spentToday);
 
-    final body = inBudget
+    final todayBody = inBudget
         ? 'Bravissimo! Sei dentro budget 🎉\nOggi ti restavano ~ ${_euro(diff)}€'
         : 'Hai sforato di ~ ${_euro(-diff)}€ ⚠️\nDomani fai più attenzione 💪';
 
-    await _plugin.zonedSchedule(
-      id: _eveningStatusId,
-      title: 'Quanto Posso',
-      body: body,
-      scheduledDate: when,
-      notificationDetails: _eveningDetails(),
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-      matchDateTimeComponents: DateTimeComponents.time,
-      payload: payloadOpenAddExpense,
+    await _scheduleNextDays(
+      baseId: _eveningDaysBase,
+      hour: hour,
+      minute: minute,
+      details: _eveningDetails(),
+      bodyFor: (i) => i == 0
+          ? todayBody
+          : 'Com\'è andata oggi? Apri Quanto Posso e controlla il tuo budget 🌙',
     );
   }
 

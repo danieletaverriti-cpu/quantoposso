@@ -187,14 +187,18 @@ Future<void> _clearAvatar() async {
 
   Future<void> _applyAllSchedules(SettingsModel s) async {
     final snap = _computeBudget();
-    final todayRemaining = snap.todayRemaining;
+    final amounts = BudgetMath.projectedDailyAmounts(
+      monthRemaining: snap.monthRemaining,
+      todayRemaining: snap.todayRemaining,
+      cycleRemainingDays: snap.remainingDaysInMonth,
+    );
 
     // Mattina
     if (s.morningBudgetEnabled) {
       await NotificationsService.instance.scheduleMorningBudget(
         hour: s.morningBudgetHour,
         minute: s.morningBudgetMinute,
-        todayRemaining: todayRemaining ,
+        amounts: amounts,
       );
     } else {
       await NotificationsService.instance.cancelMorningBudget();

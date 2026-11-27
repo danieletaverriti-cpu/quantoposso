@@ -72,6 +72,41 @@ class BudgetMath {
     });
   }
 
+  /// Quanto potrai spendere tra [dayOffset] giorni (0 = oggi), ipotizzando
+  /// di non spendere altro nel frattempo. Serve per scrivere in anticipo il
+  /// testo delle notifiche dei prossimi giorni.
+  /// Null se quel giorno cade dopo la fine del ciclo (il prossimo stipendio
+  /// non e' ancora noto).
+  static double? projectedDailyAmount({
+    required double monthRemaining,
+    required double todayRemaining,
+    required int cycleRemainingDays,
+    required int dayOffset,
+  }) {
+    if (dayOffset <= 0) return todayRemaining;
+    final daysLeft = cycleRemainingDays - dayOffset;
+    if (daysLeft <= 0) return null;
+    return _r2(monthRemaining / daysLeft);
+  }
+
+  /// Lista delle quote dei prossimi [days] giorni (indice 0 = oggi).
+  static List<double?> projectedDailyAmounts({
+    required double monthRemaining,
+    required double todayRemaining,
+    required int cycleRemainingDays,
+    int days = 7,
+  }) {
+    return List<double?>.generate(
+      days,
+      (i) => projectedDailyAmount(
+        monthRemaining: monthRemaining,
+        todayRemaining: todayRemaining,
+        cycleRemainingDays: cycleRemainingDays,
+        dayOffset: i,
+      ),
+    );
+  }
+
   static BudgetSnapshot compute({
     required DateTime today,
     required double monthlyIncome,

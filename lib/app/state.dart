@@ -56,6 +56,7 @@ bool get isProActive {
     await IapService.instance.init(this);
 
     notifyListeners();
+    await _rescheduleNotificationsSafe();
   }
 
   //attivazioe versione pro
@@ -374,6 +375,10 @@ Future<void> addFixed(FixedExpense e) async {
     settings = updated;
   }
 
+  /// Ricalcola i testi delle notifiche. Si chiama all'avvio e quando l'app
+  /// torna in primo piano, cosi' i numeri sono sempre quelli di oggi.
+  Future<void> refreshNotifications() => _rescheduleNotificationsSafe();
+
   Future<void> _rescheduleNotificationsSafe() async {
   try {
     final now = DateTime.now();
@@ -429,14 +434,19 @@ Future<void> addFixed(FixedExpense e) async {
       variableSpentTodayFull: BudgetMath.spentTodayFull(expenses, now),
     );
 
-    final dayAllowance = snap.dayAllowance;
+    // Quota di oggi e dei prossimi giorni, per i testi delle notifiche.
+    final amounts = BudgetMath.projectedDailyAmounts(
+      monthRemaining: snap.monthRemaining,
+      todayRemaining: snap.todayRemaining,
+      cycleRemainingDays: snap.remainingDaysInMonth,
+    );
 
     if (settings.morningBudgetEnabled) {
       await NotificationsService.instance.scheduleMorningBudget(
-  hour: settings.morningBudgetHour,
-  minute: settings.morningBudgetMinute,
-  todayRemaining: snap.todayRemaining,
-);
+        hour: settings.morningBudgetHour,
+        minute: settings.morningBudgetMinute,
+        amounts: amounts,
+      );
     } else {
       await NotificationsService.instance.cancelMorningBudget();
     }
@@ -456,8 +466,7 @@ Future<void> addFixed(FixedExpense e) async {
       await NotificationsService.instance.scheduleDailyBudgetReminder(
         hour: settings.dailyReminderHour,
         minute: settings.dailyReminderMinute,
-        dayAllowance: dayAllowance,
-        todayRemaining: snap.todayRemaining,
+        amounts: amounts,
       );
     } else {
       await NotificationsService.instance.cancelDailyReminder();

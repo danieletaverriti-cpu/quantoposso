@@ -51,6 +51,7 @@ void didChangeAppLifecycleState(AppLifecycleState state) {
  // }
 
   if (state == AppLifecycleState.resumed) {
+    widget.state.refreshNotifications();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _locked && !_isCheckingLock) {
         _checkLock();

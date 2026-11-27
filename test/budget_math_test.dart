@@ -205,4 +205,62 @@ void main() {
       expect(s.weekRemaining, closeTo(90, 0.001)); // 30 x 3
     });
   });
+
+  group('quota dei prossimi giorni (testi delle notifiche)', () {
+    double? quota(int giorni, {double rimasto = 300, double oggi = 30, int cicloRimasto = 10}) {
+      return BudgetMath.projectedDailyAmount(
+        monthRemaining: rimasto,
+        todayRemaining: oggi,
+        cycleRemainingDays: cicloRimasto,
+        dayOffset: giorni,
+      );
+    }
+
+    test('oggi usa il valore reale di oggi', () {
+      expect(quota(0, oggi: 12.5), closeTo(12.5, 0.001));
+    });
+
+    test('domani: il rimasto diviso i giorni che restano da domani (300 / 9)', () {
+      expect(quota(1), closeTo(33.33, 0.001));
+    });
+
+    test('tra 2 giorni: 300 / 8', () {
+      expect(quota(2), closeTo(37.5, 0.001));
+    });
+
+    test('ultimo giorno del ciclo: resta tutto (300 / 1)', () {
+      expect(quota(9), closeTo(300, 0.001));
+    });
+
+    test('dopo la fine del ciclo: nessun numero', () {
+      expect(quota(10), isNull);
+      expect(quota(20), isNull);
+    });
+
+    test('budget gia sforato: la quota dei giorni dopo e negativa', () {
+      expect(quota(1, rimasto: -50, cicloRimasto: 5), closeTo(-12.5, 0.001));
+    });
+
+    test('la lista dei 7 giorni si ferma alla fine del ciclo', () {
+      final l = BudgetMath.projectedDailyAmounts(
+        monthRemaining: 300,
+        todayRemaining: 30,
+        cycleRemainingDays: 3,
+      );
+      expect(l.length, 7);
+      expect(l[0], closeTo(30, 0.001));
+      expect(l[1], closeTo(150, 0.001));
+      expect(l[2], closeTo(300, 0.001));
+      expect(l.sublist(3), everyElement(isNull));
+    });
+
+    test('con ciclo lungo i 7 giorni hanno tutti un numero', () {
+      final l = BudgetMath.projectedDailyAmounts(
+        monthRemaining: 300,
+        todayRemaining: 30,
+        cycleRemainingDays: 10,
+      );
+      expect(l.where((e) => e == null), isEmpty);
+    });
+  });
 }
