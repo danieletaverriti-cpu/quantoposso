@@ -4,6 +4,8 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>L'accesso alla fotocamera è necessario per scattare una foto da usare come immagine profilo nell'app.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>L'accesso alle foto è necessario per consentire all'utente di scegliere un'immagine profilo nell'app.</string>
 	<key>CFBundleDevelopmentRegion</key>
