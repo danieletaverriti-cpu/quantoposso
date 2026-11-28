@@ -96,22 +96,29 @@ class FixedExpense {
   final String name;
   final double amount;
 
+  /// Categoria della spesa fissa. Vuota = non ancora assegnata (le voci
+  /// salvate prima di questa versione): la schermata la ricava dal nome.
+  final String category;
+
   const FixedExpense({
     required this.id,
     required this.name,
     required this.amount,
+    this.category = '',
   });
 
   Map<String, dynamic> toMap() => {
         'id': id,
         'name': name,
         'amount': amount,
+        'category': category,
       };
 
   factory FixedExpense.fromMap(Map<dynamic, dynamic> m) => FixedExpense(
         id: (m['id'] as String?) ?? '',
         name: (m['name'] as String?) ?? '',
         amount: ((m['amount'] as num?) ?? 0).toDouble(),
+        category: (m['category'] as String?) ?? '',
       );
 }
 
