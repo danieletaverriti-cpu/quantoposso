@@ -129,11 +129,26 @@ class Goal {
   final double targetAmount;
   final double currentAmount;
 
+  /// Tipo scelto per l'obiettivo (travel, car, home, safety, gift, star):
+  /// decide icona e colori quando non c'e una foto.
+  final String iconKey;
+
+  /// Foto dell'obiettivo, come percorso RELATIVO alla cartella documenti
+  /// dell'app (es. "goals/goal_123.jpg"): l'iPhone puo cambiare il percorso
+  /// assoluto dopo un aggiornamento.
+  final String? imagePath;
+
+  /// Scadenza facoltativa: serve a calcolare quanto mettere da parte al mese.
+  final DateTime? targetDate;
+
   const Goal({
     required this.id,
     required this.title,
     required this.targetAmount,
     required this.currentAmount,
+    this.iconKey = 'star',
+    this.imagePath,
+    this.targetDate,
   });
 
   double get progress =>
@@ -144,6 +159,9 @@ class Goal {
         'title': title,
         'targetAmount': targetAmount,
         'currentAmount': currentAmount,
+        'iconKey': iconKey,
+        'imagePath': imagePath,
+        'targetDate': targetDate?.toIso8601String(),
       };
 
   factory Goal.fromMap(Map<dynamic, dynamic> m) => Goal(
@@ -151,18 +169,29 @@ class Goal {
         title: (m['title'] as String?) ?? '',
         targetAmount: ((m['targetAmount'] as num?) ?? 0).toDouble(),
         currentAmount: ((m['currentAmount'] as num?) ?? 0).toDouble(),
+        iconKey: (m['iconKey'] as String?) ?? 'star',
+        imagePath: m['imagePath'] as String?,
+        targetDate: DateTime.tryParse((m['targetDate'] as String?) ?? ''),
       );
 
   Goal copyWith({
     String? title,
     double? targetAmount,
     double? currentAmount,
+    String? iconKey,
+    String? imagePath,
+    DateTime? targetDate,
+    bool clearImage = false,
+    bool clearDate = false,
   }) =>
       Goal(
         id: id,
         title: title ?? this.title,
         targetAmount: targetAmount ?? this.targetAmount,
         currentAmount: currentAmount ?? this.currentAmount,
+        iconKey: iconKey ?? this.iconKey,
+        imagePath: clearImage ? null : (imagePath ?? this.imagePath),
+        targetDate: clearDate ? null : (targetDate ?? this.targetDate),
       );
 }
 

@@ -10,6 +10,7 @@ import '../../services/salary_cycle.dart';
 import 'package:quantoposso/data/models.dart';
 import 'package:path_provider/path_provider.dart';
 import 'pro_screen.dart';
+import '../widgets/voice_entry.dart';
 
 
 
@@ -405,6 +406,7 @@ final isFuture = r.weekIndex > currentWeek;
                   pillText: pillText,
                   ctaText: ctaText,
                   ctaIcon: ctaIcon,
+                  state: state,
                   onAdd: () {
                     if (noIncome || isOver) {
                       (onQuickAddIncome ?? () => _go(2)).call();
@@ -677,6 +679,7 @@ class _HeroHeader extends StatelessWidget {
   final String ctaText;
   final IconData ctaIcon;
   final VoidCallback onAdd;
+  final AppState state;
 
   const _HeroHeader({
     required this.colors,
@@ -697,6 +700,7 @@ class _HeroHeader extends StatelessWidget {
     required this.ctaText,
     required this.ctaIcon,
     required this.onAdd,
+    required this.state,
   });
 
   @override
@@ -1049,28 +1053,40 @@ class _HeroHeader extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 18),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 58,
-                    child: ElevatedButton.icon(
-                      onPressed: onAdd,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: colors[1],
-                        elevation: 10,
-                        shadowColor: Colors.black.withValues(alpha: 0.35),
-                        shape: const StadiumBorder(),
-                      ),
-                      icon: Icon(ctaIcon, size: 22),
-                      label: Text(
-                        ctaText,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: 58,
+                          child: ElevatedButton.icon(
+                            onPressed: onAdd,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: colors[1],
+                              elevation: 10,
+                              shadowColor: Colors.black.withValues(alpha: 0.35),
+                              shape: const StadiumBorder(),
+                            ),
+                            icon: Icon(ctaIcon, size: 22),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                ctaText,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                      const SizedBox(width: 12),
+                      VoiceMicButton(state: state),
+                    ],
                   ),
+                  const SizedBox(height: 8),
+                  VoiceTrialCaption(state: state),
                 ],
               ),
             ),

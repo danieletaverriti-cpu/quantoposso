@@ -1,7 +1,7 @@
 name: quantoposso
 description: App semplice per controllo spese (giornaliere + fisse) con obiettivi e promemoria.
 publish_to: "none"
-version: 1.0.5+26
+version: 1.0.5+25
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
@@ -28,6 +28,7 @@ dependencies:
   flutter_local_notifications: ^20.1.0
   timezone: ^0.10.1
   image_picker: ^1.1.2
+  speech_to_text: ^7.0.0
 
 dev_dependencies:
   flutter_test:

@@ -4,6 +4,10 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Il microfono serve per registrare a voce le tue spese, ad esempio “speso 15 euro a padel”.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Il riconoscimento vocale trasforma la tua voce in testo per compilare spese ed entrate. L’audio viene elaborato da Apple.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>L'accesso alla fotocamera è necessario per scattare una foto da usare come immagine profilo nell'app.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

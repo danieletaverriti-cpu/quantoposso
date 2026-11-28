@@ -9,6 +9,7 @@ import 'package:quantoposso/app/state.dart';
 import 'package:quantoposso/data/models.dart';
 import '../../services/ai_service.dart';
 import '../../services/category_guesser.dart';
+import '../widgets/voice_entry.dart';
 
 /// Usato solo per la modalità modifica (edit da lista movimenti)
 class EditingMovement {
@@ -1152,6 +1153,10 @@ await widget.state.addIncome(i);
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (widget.editing == null) ...[
+                            VoiceMicCard(state: widget.state),
+                            const SizedBox(height: 14),
+                          ],
                           // Nota
                           TextField(
                             controller: _noteCtrl,
