@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'dart:ui';
 import 'package:quantoposso/app/state.dart';
 import 'package:quantoposso/data/models.dart';
+import '../../services/ai_service.dart';
+import '../../services/category_guesser.dart';
 import '../widgets/qp_design.dart';
 
 /// Usato solo per la modalità modifica (edit da lista movimenti)
@@ -63,6 +67,15 @@ class _AddMovementScreenState extends State<AddMovementScreen> {
   String _expenseCategory = 'Varie';
   String _incomeCategory = 'Stipendio';
   ExpenseImpact _expenseImpact = ExpenseImpact.daily;
+
+  // Scelta automatica da nota: non si sovrascrive cio' che l'utente ha
+  // scelto a mano.
+  bool _categoryTouched = false;
+  bool _impactTouched = false;
+  bool _autoGuessed = false;
+  bool _autoFromAi = false;
+  bool _aiBusy = false;
+  Timer? _aiTimer;
 
   int? get _forcedMode => widget.forceMode?.clamp(0, 1);
 
@@ -131,6 +144,7 @@ class _AddMovementScreenState extends State<AddMovementScreen> {
 
   @override
   void dispose() {
+    _aiTimer?.cancel();
     _amountCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
@@ -155,11 +169,127 @@ class _AddMovementScreenState extends State<AddMovementScreen> {
     if (picked != null) setState(() => _date = picked);
   }
 
+  /// Mentre si scrive la nota propone categoria e peso sul budget.
+  /// Prima le regole locali; se non bastano e il Pro e attivo, si chiede all'AI.
+  void _onNoteChanged(String text) {
+    if (widget.editing != null) return; // in modifica non si cambia nulla
+    if ((_forcedMode ?? _mode) != 0) return; // solo per le spese
+
+    _aiTimer?.cancel();
+    if (_aiBusy) setState(() => _aiBusy = false);
+
+    final guess = CategoryGuesser.guess(text, widget.state.expenses);
+    if (guess != null) {
+      _applyGuess(guess, fromAi: false);
+      return;
+    }
+
+    _scheduleAi(text);
+  }
+
+  void _applyGuess(CategoryGuess guess, {required bool fromAi}) {
+    setState(() {
+      var applied = false;
+
+      if (!_categoryTouched) {
+        _expenseCategory = guess.category;
+        applied = true;
+      }
+      if (!_impactTouched) {
+        _expenseImpact = guess.impact;
+        applied = true;
+      }
+
+      _autoGuessed = applied;
+      _autoFromAi = applied && fromAi;
+      _aiBusy = false;
+    });
+  }
+
+  Future<bool> _askAiConsent() async {
+    final res = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Analisi AI delle note'),
+        content: const SingleChildScrollView(
+          child: Text(
+            'Quando la nota non viene riconosciuta, Quanto Posso puo chiedere '
+            'a un\'intelligenza artificiale di proporre categoria e peso della '
+            'spesa.\n\n'
+            'Verranno inviati il testo della nota e l\'importo, senza nome ne '
+            'altri tuoi dati, a un nostro server e ad Anthropic (Claude). '
+            'Non scrivere nelle note informazioni che non vuoi condividere, '
+            'come dati sulla salute.\n\n'
+            'Puoi cambiare idea in ogni momento da Impostazioni > Privacy.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('No, grazie'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Acconsento'),
+          ),
+        ],
+      ),
+    );
+    return res ?? false;
+  }
+
+  /// Chiede all'AI dopo una pausa di scrittura. Se non c'e rete o il server
+  /// non risponde non succede nulla: restano categoria e peso attuali.
+  void _scheduleAi(String text) {
+    if (!widget.state.isProActive) return;
+    if (_categoryTouched && _impactTouched) return;
+    if (CategoryGuesser.normalize(text).length < 4) return;
+
+    _aiTimer = Timer(const Duration(milliseconds: 900), () async {
+      if (!mounted) return;
+
+      // Primo utilizzo: serve il consenso esplicito dell'utente.
+      var consent = await AiService.instance.consentDecision();
+      if (!mounted) return;
+      if (consent == null) {
+        consent = await _askAiConsent();
+        await AiService.instance.setConsent(consent);
+      }
+      if (!mounted) return;
+      if (consent != true) return;
+      if (_noteCtrl.text != text) return;
+
+      setState(() => _aiBusy = true);
+
+      final guess = await AiService.instance.categorize(
+        text,
+        amount: _parseAmount(_amountCtrl.text),
+      );
+
+      if (!mounted) return;
+      // Nel frattempo la nota e cambiata: risposta vecchia, si ignora.
+      if (_noteCtrl.text != text) return;
+
+      if (guess == null) {
+        setState(() => _aiBusy = false);
+        return;
+      }
+      _applyGuess(guess, fromAi: true);
+    });
+  }
+
   void _resetForm() {
   _amountCtrl.clear();
   _noteCtrl.clear();
   _date = DateTime.now();
   _expenseImpact = ExpenseImpact.daily;
+  _categoryTouched = false;
+  _impactTouched = false;
+  _autoGuessed = false;
+  _autoFromAi = false;
+  _aiBusy = false;
+  _aiTimer?.cancel();
   setState(() {});
 }
 
@@ -406,6 +536,9 @@ SegmentedButton<int>(
                 const SizedBox(height: 12),
 
                 DropdownButtonFormField<String>(
+                  key: ValueKey(
+                    'cat_${isExpense}_${isExpense ? _expenseCategory : _incomeCategory}',
+                  ),
                   initialValue: isExpense ? _expenseCategory : _incomeCategory,
                   items: (isExpense ? expenseCategories : incomeCategories)
                       .map((c) => DropdownMenuItem(value: c, child: Text(c)))
@@ -413,17 +546,30 @@ SegmentedButton<int>(
                   onChanged: (v) {
                     setState(() {
                       if (isExpense) {
+                        _categoryTouched = true;
                         _expenseCategory = v ?? 'Varie';
                       } else {
                         _incomeCategory = v ?? 'Stipendio';
                       }
                     });
                   },
-                  decoration: const InputDecoration(labelText: 'Categoria'),
+                  decoration: InputDecoration(
+                    labelText: 'Categoria',
+                    helperText: !isExpense
+                        ? null
+                        : _aiBusy
+                            ? 'Sto cercando la categoria con l\'AI...'
+                            : (_autoGuessed && !_categoryTouched)
+                                ? (_autoFromAi
+                                    ? 'Scelta con l\'AI dalla nota: puoi cambiarla'
+                                    : 'Scelta automatica dalla nota: puoi cambiarla')
+                                : null,
+                  ),
                 ),
 if (isExpense) ...[
   const SizedBox(height: 12),
   DropdownButtonFormField<ExpenseImpact>(
+    key: ValueKey('impact_$_expenseImpact'),
     initialValue: _expenseImpact,
     items: const [
       DropdownMenuItem(
@@ -441,7 +587,10 @@ if (isExpense) ...[
     ],
     onChanged: (v) {
       if (v == null) return;
-      setState(() => _expenseImpact = v);
+      setState(() {
+        _impactTouched = true;
+        _expenseImpact = v;
+      });
     },
     decoration: const InputDecoration(
       labelText: 'Come deve pesare sul budget?',
@@ -462,6 +611,7 @@ if (isExpense) ...[
 
                 TextField(
                   controller: _noteCtrl,
+                  onChanged: _onNoteChanged,
                   decoration: const InputDecoration(labelText: 'Nota (opzionale)'),
                 ),
 

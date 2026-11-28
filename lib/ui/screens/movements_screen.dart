@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:quantoposso/app/state.dart';
 import 'package:quantoposso/data/models.dart';
+import 'package:quantoposso/services/category_guesser.dart';
+import 'package:quantoposso/services/salary_cycle.dart';
 import 'add_movement_screen.dart' as add;
 
 enum _MoveTypeFilter { all, expense, income }
 
 enum _PeriodFilter {
+  cycle,
   thisMonth,
   lastMonth,
   last7Days,
@@ -27,11 +30,35 @@ class MovementsScreen extends StatefulWidget {
 
 class _MovementsScreenState extends State<MovementsScreen> {
   _MoveTypeFilter _type = _MoveTypeFilter.all;
-  _PeriodFilter _period = _PeriodFilter.thisMonth;
+  _PeriodFilter _period = _PeriodFilter.cycle;
 
   String _category = 'Tutte';
   DateTime? _from;
   DateTime? _to;
+
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+  bool _showFilters = false;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  bool get _filtersActive =>
+      _category != 'Tutte' || _period != _PeriodFilter.cycle;
+
+  void _resetFilters() {
+    setState(() {
+      _category = 'Tutte';
+      _period = _PeriodFilter.cycle;
+      _from = null;
+      _to = null;
+      _query = '';
+      _searchCtrl.clear();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,7 +116,20 @@ class _MovementsScreenState extends State<MovementsScreen> {
         DateTime firstDayOfNextMonth(DateTime d) =>
             (d.month == 12) ? DateTime(d.year + 1, 1, 1) : DateTime(d.year, d.month + 1, 1);
 
+        final today0 = DateTime(now.year, now.month, now.day);
+
         switch (_period) {
+          case _PeriodFilter.cycle:
+            final st = widget.state.settings;
+            final cycle = SalaryCycleService.estimateCycle(
+              today: now,
+              paydayDay: st.paydayDay,
+              lastSalaryDateIso: st.lastSalaryDateIso,
+              useRealSalaryCycle: st.useRealSalaryCycle,
+            );
+            start = DateTime(cycle.start.year, cycle.start.month, cycle.start.day);
+            endExclusive = SalaryCycleService.addDays(cycle.end, 1);
+            break;
           case _PeriodFilter.thisMonth:
             start = firstDayOfMonth(now);
             endExclusive = firstDayOfNextMonth(now);
@@ -100,11 +140,11 @@ class _MovementsScreenState extends State<MovementsScreen> {
             endExclusive = firstDayOfNextMonth(lastMonth);
             break;
           case _PeriodFilter.last7Days:
-            start = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 6));
+            start = SalaryCycleService.addDays(today0, -6);
             endExclusive = DateTime(now.year, now.month, now.day + 1);
             break;
           case _PeriodFilter.last30Days:
-            start = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 29));
+            start = SalaryCycleService.addDays(today0, -29);
             endExclusive = DateTime(now.year, now.month, now.day + 1);
             break;
           case _PeriodFilter.thisYear:
@@ -115,15 +155,21 @@ class _MovementsScreenState extends State<MovementsScreen> {
             final f = _from ?? firstDayOfMonth(now);
             final t = _to ?? now;
             start = DateTime(f.year, f.month, f.day);
-            endExclusive = DateTime(t.year, t.month, t.day).add(const Duration(days: 1));
+            endExclusive = SalaryCycleService.addDays(t, 1);
             break;
         }
 
         // 4) Apply filters
+        final query = CategoryGuesser.normalize(_query);
         final filtered = all.where((m) {
           if (_type == _MoveTypeFilter.expense && m.isIncome) return false;
           if (_type == _MoveTypeFilter.income && !m.isIncome) return false;
           if (_category != 'Tutte' && m.category != _category) return false;
+
+          if (query.isNotEmpty) {
+            final hay = CategoryGuesser.normalize('${m.note} ${m.category}');
+            if (!hay.contains(query)) return false;
+          }
 
           final d = m.date;
           if (d.isBefore(start)) return false;
@@ -134,6 +180,10 @@ class _MovementsScreenState extends State<MovementsScreen> {
         // Totals
         final spent = filtered.where((m) => !m.isIncome).fold<double>(0, (s, m) => s + m.amount);
         final inc = filtered.where((m) => m.isIncome).fold<double>(0, (s, m) => s + m.amount);
+        final balance = inc - spent;
+
+        final periodLabel =
+            '${DateFormat('dd/MM/yyyy').format(start)} – ${DateFormat('dd/MM/yyyy').format(SalaryCycleService.addDays(endExclusive, -1))}';
 
         // 5) Group by day
         final groups = <String, List<_MoveItem>>{};
@@ -149,7 +199,7 @@ class _MovementsScreenState extends State<MovementsScreen> {
           final dd = DateTime(d.year, d.month, d.day);
 
           if (dd == today) return 'Oggi';
-          if (dd == today.subtract(const Duration(days: 1))) return 'Ieri';
+          if (dd == SalaryCycleService.addDays(today, -1)) return 'Ieri';
           return DateFormat('EEEE dd/MM', 'it_IT').format(d);
         }
 
@@ -276,7 +326,20 @@ class _MovementsScreenState extends State<MovementsScreen> {
                   _GlassCard(
                     child: Padding(
                       padding: const EdgeInsets.all(14),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _period == _PeriodFilter.cycle
+                                ? 'Ciclo attuale • $periodLabel'
+                                : periodLabel,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: Colors.black54,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
                         children: [
                           Expanded(
                             child: _miniTotal(
@@ -301,6 +364,29 @@ class _MovementsScreenState extends State<MovementsScreen> {
                           ),
                         ],
                       ),
+                          const SizedBox(height: 10),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Saldo del periodo',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                '${balance >= 0 ? '+' : '−'} ${euro.format(balance.abs())}',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w900,
+                                  color: balance >= 0
+                                      ? const Color(0xFF16A34A)
+                                      : const Color(0xFFDC2626),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
 
@@ -313,15 +399,35 @@ class _MovementsScreenState extends State<MovementsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Filtri',
-                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+                          TextField(
+                            controller: _searchCtrl,
+                            onChanged: (v) => setState(() => _query = v),
+                            textInputAction: TextInputAction.search,
+                            decoration: InputDecoration(
+                              hintText: 'Cerca nelle note e nelle categorie',
+                              isDense: true,
+                              prefixIcon: const Icon(Icons.search),
+                              suffixIcon: _query.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      tooltip: 'Cancella',
+                                      icon: const Icon(Icons.close),
+                                      onPressed: () => setState(() {
+                                        _query = '';
+                                        _searchCtrl.clear();
+                                      }),
+                                    ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
                           ),
                           const SizedBox(height: 10),
 
                           // ✅ Pill selector (invece di SegmentedButton)
                           Wrap(
                             spacing: 8,
+                            runSpacing: 8,
                             children: [
                               _pillChip(
                                 label: 'Tutti',
@@ -338,15 +444,22 @@ class _MovementsScreenState extends State<MovementsScreen> {
                                 selected: _type == _MoveTypeFilter.income,
                                 onTap: () => setState(() => _type = _MoveTypeFilter.income),
                               ),
+                              _pillChip(
+                                label: _filtersActive ? 'Filtri •' : 'Filtri',
+                                selected: _showFilters || _filtersActive,
+                                onTap: () => setState(() => _showFilters = !_showFilters),
+                              ),
                             ],
                           ),
 
+                          if (_showFilters) ...[
                           const SizedBox(height: 12),
 
                           Row(
                             children: [
                               Expanded(
                                 child: DropdownButtonFormField<String>(
+                                  key: ValueKey('cat_$_category'),
                                   initialValue: _category,
                                   items: catList
                                       .map((c) => DropdownMenuItem(value: c, child: Text(c)))
@@ -362,8 +475,10 @@ class _MovementsScreenState extends State<MovementsScreen> {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: DropdownButtonFormField<_PeriodFilter>(
+                                  key: ValueKey('per_$_period'),
                                   initialValue: _period,
                                   items: const [
+                                    DropdownMenuItem(value: _PeriodFilter.cycle, child: Text('Ciclo attuale')),
                                     DropdownMenuItem(value: _PeriodFilter.thisMonth, child: Text('Questo mese')),
                                     DropdownMenuItem(value: _PeriodFilter.lastMonth, child: Text('Mese scorso')),
                                     DropdownMenuItem(value: _PeriodFilter.last7Days, child: Text('Ultimi 7 giorni')),
@@ -371,7 +486,7 @@ class _MovementsScreenState extends State<MovementsScreen> {
                                     DropdownMenuItem(value: _PeriodFilter.thisYear, child: Text('Questo anno')),
                                     DropdownMenuItem(value: _PeriodFilter.custom, child: Text('Personalizzato')),
                                   ],
-                                  onChanged: (v) => setState(() => _period = v ?? _PeriodFilter.thisMonth),
+                                  onChanged: (v) => setState(() => _period = v ?? _PeriodFilter.cycle),
                                   decoration: const InputDecoration(
                                     labelText: 'Periodo',
                                     isDense: true,
@@ -431,6 +546,16 @@ class _MovementsScreenState extends State<MovementsScreen> {
                               ),
                             ),
                           ],
+
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              onPressed: _resetFilters,
+                              icon: const Icon(Icons.restart_alt),
+                              label: const Text('Azzera filtri'),
+                            ),
+                          ),
+                          ],
                         ],
                       ),
                     ),
@@ -444,7 +569,9 @@ class _MovementsScreenState extends State<MovementsScreen> {
                       child: Padding(
                         padding: const EdgeInsets.all(14),
                         child: Text(
-                          'Nessun movimento nel periodo selezionato.',
+                          _query.trim().isNotEmpty
+                              ? 'Nessun risultato per "${_query.trim()}".'
+                              : 'Nessun movimento nel periodo selezionato.',
                           style: theme.textTheme.bodyMedium,
                         ),
                       ),
@@ -598,9 +725,20 @@ class _MovementRowPremium extends StatelessWidget {
     final sign = item.isIncome ? '+' : '−';
     final amountColor = item.isIncome ? Colors.green : Colors.red;
 
+    String impactLabel(ExpenseImpact i) {
+      switch (i) {
+        case ExpenseImpact.daily:
+          return 'Giornaliera';
+        case ExpenseImpact.weekly:
+          return 'Settimanale';
+        case ExpenseImpact.cycle:
+          return 'Straordinaria';
+      }
+    }
+
     final subtitleParts = <String>[];
     subtitleParts.add(DateFormat('HH:mm').format(item.date));
-    subtitleParts.add(item.isIncome ? 'Entrata' : 'Spesa');
+    subtitleParts.add(item.isIncome ? 'Entrata' : impactLabel(item.impact));
     if (item.note.trim().isNotEmpty) subtitleParts.add(item.note.trim());
 
     return Dismissible(
@@ -773,6 +911,16 @@ class _CategoryStyle {
         return const _CategoryStyle(Icons.account_balance_outlined, Colors.blueGrey);
       case 'Regali':
         return const _CategoryStyle(Icons.redeem_outlined, Colors.pinkAccent);
+      case 'Animali':
+        return const _CategoryStyle(Icons.pets_outlined, Colors.brown);
+      case 'Cura Personale':
+        return const _CategoryStyle(Icons.spa_outlined, Colors.pink);
+      case 'Hobby':
+        return const _CategoryStyle(Icons.palette_outlined, Colors.amber);
+      case 'Farmacia':
+        return const _CategoryStyle(Icons.local_pharmacy_outlined, Colors.green);
+      case 'Tecnologia':
+        return const _CategoryStyle(Icons.devices_outlined, Colors.cyan);
       default:
         return const _CategoryStyle(Icons.category_outlined, Colors.grey);
     }

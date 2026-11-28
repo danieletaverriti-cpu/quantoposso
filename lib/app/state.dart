@@ -4,6 +4,7 @@ import '../data/models.dart';
 import '../data/repository.dart';
 import '../services/budget_math.dart';
 import '../services/notifications.dart';
+import '../services/pro_guard.dart';
 import '../services/salary_cycle.dart';
 import '../services/iap_service.dart';
 import '../services/backup_service.dart';
@@ -129,6 +130,9 @@ Future<void> revokePro() async {
 
 //backup dati
 Future<void> importBackup(Map<String, dynamic> data) async {
+  // Lo stato Pro attuale non si tocca: il file di backup e' modificabile.
+  final currentSettings = settings;
+
   // Pulisci DB
   await repo.clearAllData();
 
@@ -173,8 +177,11 @@ Future<void> importBackup(Map<String, dynamic> data) async {
   }
 
   // Settings
-  final importedSettings = SettingsModel.fromMap(
-    (data['settings'] as Map?)?.cast<dynamic, dynamic>() ?? {},
+  final importedSettings = ProGuard.keepCurrentPro(
+    imported: SettingsModel.fromMap(
+      (data['settings'] as Map?)?.cast<dynamic, dynamic>() ?? {},
+    ),
+    current: currentSettings,
   );
 
   await repo.saveSettings(importedSettings);

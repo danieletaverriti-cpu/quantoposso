@@ -11,6 +11,7 @@ import 'package:quantoposso/app/state.dart';
 import 'package:quantoposso/data/models.dart';
 import 'package:quantoposso/services/budget_math.dart';
 import 'package:quantoposso/services/notifications.dart';
+import 'package:quantoposso/services/ai_service.dart';
 import 'package:quantoposso/services/salary_cycle.dart';
 import 'package:quantoposso/ui/screens/pro_screen.dart';
 import 'package:quantoposso/ui/screens/export_screen.dart';
@@ -1137,9 +1138,50 @@ class _PrivacyPage extends StatelessWidget {
               icon: const Icon(Icons.open_in_new_rounded),
               label: const Text('Apri Privacy Policy'),
             ),
+            const SizedBox(height: 8),
+            const Divider(),
+            const _AiConsentTile(),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Consenso all'analisi AI delle note: si puo dare o ritirare in ogni momento.
+class _AiConsentTile extends StatefulWidget {
+  const _AiConsentTile();
+
+  @override
+  State<_AiConsentTile> createState() => _AiConsentTileState();
+}
+
+class _AiConsentTileState extends State<_AiConsentTile> {
+  bool _value = false;
+
+  @override
+  void initState() {
+    super.initState();
+    AiService.instance.consentDecision().then((v) {
+      if (mounted) setState(() => _value = v == true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Analisi AI delle note (Pro)'),
+      subtitle: const Text(
+        'Se attiva, il testo della nota e l\'importo vengono inviati al nostro '
+        'server e ad Anthropic per proporre categoria e peso della spesa. '
+        'Se disattiva, non viene inviato nulla.',
+      ),
+      value: _value,
+      onChanged: (v) async {
+        setState(() => _value = v);
+        await AiService.instance.setConsent(v);
+      },
     );
   }
 }
