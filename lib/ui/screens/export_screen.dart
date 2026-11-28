@@ -315,12 +315,16 @@ class _ExportScreenState extends State<ExportScreen> {
                         size: 16,
                       ),
                       SizedBox(width: 8),
-                      Text(
-                        'Export rapido e condivisibile',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12.5,
+                      Flexible(
+                        child: Text(
+                          'Export rapido e condivisibile',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12.5,
+                          ),
                         ),
                       ),
                     ],

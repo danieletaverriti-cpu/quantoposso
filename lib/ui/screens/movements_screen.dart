@@ -374,13 +374,21 @@ class _MovementsScreenState extends State<MovementsScreen> {
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
-                              Text(
-                                '${balance >= 0 ? '+' : '−'} ${euro.format(balance.abs())}',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w900,
-                                  color: balance >= 0
-                                      ? const Color(0xFF16A34A)
-                                      : const Color(0xFFDC2626),
+                              const SizedBox(width: 12),
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    '${balance >= 0 ? '+' : '−'} ${euro.format(balance.abs())}',
+                                    maxLines: 1,
+                                    style: theme.textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.w900,
+                                      color: balance >= 0
+                                          ? const Color(0xFF16A34A)
+                                          : const Color(0xFFDC2626),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],

@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -155,7 +154,8 @@ double _spentForWeekBox({
       animation: state,
       builder: (context, _) {
         final euro = NumberFormat.currency(locale: 'it_IT', symbol: '€');
-        final profileName = (state.profile?.name ?? '').trim();
+        final budgetNum = NumberFormat('#,##0', 'it_IT');
+        final profileName = _capitalizeWords((state.profile?.name ?? '').trim());
         final avatarPath = state.settings.profileAvatarPath;
 final hasAvatar = avatarPath != null &&
     avatarPath.isNotEmpty &&
@@ -401,7 +401,7 @@ final isFuture = r.weekIndex > currentWeek;
                   progressValue: monthProgress,
                   progressLabel: variableBudget <= 0
                       ? 'Budget del mese non disponibile'
-                      : 'Budget del mese ${euro.format(spentThisCycle)} / ${euro.format(variableBudget)}',
+                      : 'Budget del mese ${budgetNum.format(spentThisCycle)} / ${budgetNum.format(variableBudget)} €',
                   pillText: pillText,
                   ctaText: ctaText,
                   ctaIcon: ctaIcon,
@@ -568,6 +568,15 @@ final isFuture = r.weekIndex > currentWeek;
 }
 
 /// Colori e ombre condivisi dalla Home.
+/// Prima lettera di ogni parola in maiuscolo ("daniele rossi" -> "Daniele Rossi").
+String _capitalizeWords(String input) {
+  return input
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .map((w) => w[0].toUpperCase() + w.substring(1))
+      .join(' ');
+}
+
 class _Ui {
   static const ink = Color(0xFF0F172A);
   static const mute = Color(0xFF64748B);
@@ -693,6 +702,12 @@ class _HeroHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final amountText = NumberFormat('#,##0.00', 'it_IT').format(todayAmount);
+    final screen = MediaQuery.sizeOf(context);
+    // Si adatta al telefono: schermi piccoli un po' piu compatti, Pro Max un po' piu ariosi.
+    final scale = (screen.width / 390).clamp(0.85, 1.15).toDouble();
+    final compact = screen.height < 720;
+    final gapTop = compact ? 14.0 : 26.0;
+    final gapMid = compact ? 18.0 : 30.0;
     final initial =
         profileName.isEmpty ? '?' : profileName[0].toUpperCase();
 
@@ -832,7 +847,7 @@ class _HeroHeader extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 26),
+                  SizedBox(height: gapTop),
                   if (profileName.isNotEmpty)
                     Text(
                       '$greeting,',
@@ -888,7 +903,7 @@ class _HeroHeader extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 30),
+                  SizedBox(height: gapMid),
                   Center(
                     child: Text(
                       todayLabel.toUpperCase(),
@@ -916,8 +931,8 @@ class _HeroHeader extends StatelessWidget {
                           children: [
                             Text(
                               amountText,
-                              style: const TextStyle(
-                                fontSize: 72,
+                              style: TextStyle(
+                                fontSize: 72 * scale,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -3,
                                 height: 1.05,
@@ -931,7 +946,7 @@ class _HeroHeader extends StatelessWidget {
                               child: Text(
                                 '€',
                                 style: TextStyle(
-                                  fontSize: 30,
+                                  fontSize: 30 * scale,
                                   fontWeight: FontWeight.w700,
                                   color: Colors.white.withValues(alpha: 0.85),
                                 ),
@@ -979,15 +994,17 @@ class _HeroHeader extends StatelessWidget {
                       ),
                       const SizedBox(width: 12),
                       Flexible(
-                        child: Text(
-                          progressLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.end,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white.withValues(alpha: 0.8),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            progressLabel,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white.withValues(alpha: 0.8),
+                            ),
                           ),
                         ),
                       ),
@@ -1344,7 +1361,11 @@ class _MovementTile extends StatelessWidget {
               color: iconBg,
               borderRadius: BorderRadius.circular(16),
             ),
-            child: Icon(row.icon, color: iconColor, size: 22),
+            child: Icon(
+              isIncome ? row.icon : (_categoryIcons[row.title] ?? row.icon),
+              color: iconColor,
+              size: 22,
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -1704,9 +1725,12 @@ class _WeeklySectionState extends State<_WeeklySection> {
   late final ScrollController _scrollController;
   int _lastCurrentWeek = -1;
 
-  static const double _cardWidth = 244;
-  static const double _futureCardWidth = 200;
   static const double _cardGap = 12;
+
+  // Larghezza delle card in base allo schermo (si adatta a tutti gli iPhone).
+  double get _cardWidth =>
+      (MediaQuery.sizeOf(context).width * 0.62).clamp(220.0, 300.0).toDouble();
+  double get _futureCardWidth => _cardWidth * 0.82;
 
   @override
   void initState() {
@@ -1795,7 +1819,8 @@ class _WeeklySectionState extends State<_WeeklySection> {
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: 322,
+          height: 322 *
+              MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.25).toDouble(),
           child: ListView.separated(
             controller: _scrollController,
             scrollDirection: Axis.horizontal,

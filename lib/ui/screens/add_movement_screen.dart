@@ -1,13 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'dart:ui';
 import 'package:quantoposso/app/state.dart';
 import 'package:quantoposso/data/models.dart';
 import '../../services/ai_service.dart';
 import '../../services/category_guesser.dart';
-import '../widgets/qp_design.dart';
 
 /// Usato solo per la modalità modifica (edit da lista movimenti)
 class EditingMovement {
@@ -422,8 +421,6 @@ await widget.state.addIncome(i);
     'Altro': Icons.more_horiz,
   };
 
-  static const Color _fieldFill = Color(0xFFF1F5F9);
-
   IconData _iconFor(String category) =>
       _categoryIcons[category] ?? Icons.category;
 
@@ -492,51 +489,65 @@ await widget.state.addIncome(i);
     });
   }
 
+  // ---------- Grafica "premium" (stessa linea della Home) ----------
+
+  static const Color _ink = Color(0xFF0F172A);
+  static const Color _mute = Color(0xFF64748B);
+  static const Color _pageBg = Color(0xFFF4F6FB);
+  static const Color _blue = Color(0xFF2F5BFF);
+  static const Color _coral = Color(0xFFF0512F);
+  static const Color _green = Color(0xFF16A34A);
+
   Widget _infoTile({
     required IconData icon,
     required Color color,
+    required Color tint,
     required String label,
     required String value,
     VoidCallback? onTap,
     Widget? trailing,
   }) {
     return Material(
-      color: _fieldFill,
-      borderRadius: BorderRadius.circular(16),
+      color: _pageBg,
+      borderRadius: BorderRadius.circular(22),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(22),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
               Container(
-                width: 40,
-                height: 40,
+                width: 44,
+                height: 44,
                 decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
+                  color: tint,
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: Icon(icon, color: color, size: 22),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       label,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 12,
-                        color: Colors.black.withValues(alpha: 0.55),
+                        fontWeight: FontWeight.w600,
+                        color: _mute,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 1),
                     Text(
                       value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 16,
+                        fontSize: 17,
                         fontWeight: FontWeight.w800,
+                        color: _ink,
                       ),
                     ),
                   ],
@@ -550,42 +561,85 @@ await widget.state.addIncome(i);
     );
   }
 
-  Widget _impactPill({
+  Widget _impactTile({
     required ExpenseImpact impact,
-    required String label,
+    required IconData icon,
+    required String title,
+    required String sub,
     required Color accent,
   }) {
     final selected = _expenseImpact == impact;
     return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 3),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () => setState(() {
-            _impactTouched = true;
-            _expenseImpact = impact;
-          }),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            decoration: BoxDecoration(
-              color: selected ? accent.withValues(alpha: 0.12) : _fieldFill,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: selected ? accent : Colors.transparent,
-                width: 1.5,
-              ),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() {
+          _impactTouched = true;
+          _expenseImpact = impact;
+        }),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+          decoration: BoxDecoration(
+            color: selected ? accent.withValues(alpha: 0.08) : _pageBg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected ? accent : Colors.transparent,
+              width: 1.5,
             ),
-            child: Center(
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: selected ? accent : Colors.black54,
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.14),
+                      blurRadius: 20,
+                      offset: const Offset(0, 10),
+                    ),
+                  ]
+                : const [],
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? accent.withValues(alpha: 0.16)
+                      : const Color(0xFFE7ECF6),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  icon,
+                  size: 18,
+                  color: selected ? accent : _mute,
                 ),
               ),
-            ),
+              const SizedBox(height: 8),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: selected ? accent : _ink,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  sub,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: _mute,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -599,31 +653,38 @@ await widget.state.addIncome(i);
     required Color accent,
     required VoidCallback? onTap,
   }) {
+    final inactive = Colors.white.withValues(alpha: 0.85);
     return Expanded(
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          height: 46,
           decoration: BoxDecoration(
             color: selected ? Colors.white : Colors.transparent,
             borderRadius: BorderRadius.circular(999),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFF050E3C).withValues(alpha: 0.25),
+                      blurRadius: 18,
+                      offset: const Offset(0, 8),
+                    ),
+                  ]
+                : const [],
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 18,
-                color: selected ? accent : Colors.white.withValues(alpha: 0.85),
-              ),
-              const SizedBox(width: 6),
+              Icon(icon, size: 18, color: selected ? accent : inactive),
+              const SizedBox(width: 8),
               Text(
                 label,
                 style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: selected ? accent : Colors.white.withValues(alpha: 0.85),
+                  fontSize: 15,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                  color: selected ? accent : inactive,
                 ),
               ),
             ],
@@ -636,45 +697,62 @@ await widget.state.addIncome(i);
   Widget _statTile({
     required IconData icon,
     required Color color,
+    required Color tint,
     required String label,
     required String value,
   }) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.85),
-          borderRadius: BorderRadius.circular(18),
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(24),
           boxShadow: [
             BoxShadow(
-              blurRadius: 16,
-              offset: const Offset(0, 8),
-              color: Colors.black.withValues(alpha: 0.07),
+              blurRadius: 24,
+              offset: const Offset(0, 10),
+              color: _ink.withValues(alpha: 0.06),
             ),
           ],
         ),
         child: Row(
           children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(width: 8),
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: tint,
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: Icon(icon, color: color, size: 20),
+            ),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.black.withValues(alpha: 0.55),
-                    ),
-                  ),
-                  Text(
-                    value,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: _mute,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      value,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: _ink,
+                      ),
                     ),
                   ),
                 ],
@@ -686,6 +764,96 @@ await widget.state.addIncome(i);
     );
   }
 
+  double _measureText(String text, TextStyle style) {
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    return tp.width;
+  }
+
+  /// Importo grande, sempre dentro il blocco blu, con il simbolo € accanto.
+  Widget _amountField({required bool editing}) {
+    const style = TextStyle(
+      color: Colors.white,
+      fontSize: 76,
+      fontWeight: FontWeight.w800,
+      letterSpacing: -3,
+      height: 1.05,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _amountCtrl,
+      builder: (context, value, _) {
+        final shown = value.text.isEmpty ? '0,00' : value.text;
+        final width = _measureText(shown, style) + 16;
+
+        return Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: width,
+                  child: TextField(
+                    controller: _amountCtrl,
+                    autofocus: !editing,
+                    textAlign: TextAlign.center,
+                    textInputAction: TextInputAction.next,
+                    cursorColor: Colors.white,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    style: style,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: false,
+                      contentPadding: EdgeInsets.zero,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                      hintText: '0,00',
+                      hintStyle: style.copyWith(
+                        color: Colors.white.withValues(alpha: 0.40),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    '€',
+                    style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white.withValues(alpha: 0.85),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _goBack() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (widget.editing != null) {
+      Navigator.of(context).pop();
+    } else {
+      widget.onDone();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final selectedMode = (_forcedMode ?? _mode);
@@ -693,11 +861,12 @@ await widget.state.addIncome(i);
     final editing = widget.editing != null;
     final canChangeMode = !editing && _forcedMode == null;
 
-    final accent =
-        isExpense ? const Color(0xFFEF4444) : const Color(0xFF16A34A);
+    final accent = isExpense ? _coral : _green;
+    final saveColors = isExpense
+        ? const [Color(0xFF2F5BFF), Color(0xFF12349F)]
+        : const [Color(0xFF22C55E), Color(0xFF15803D)];
 
     final category = isExpense ? _expenseCategory : _incomeCategory;
-
     final euro = NumberFormat.currency(locale: 'it_IT', symbol: '€');
     final now = DateTime.now();
     final monthIncome = widget.state.incomes
@@ -711,6 +880,11 @@ await widget.state.addIncome(i);
         ? (isExpense ? 'Modifica spesa' : 'Modifica entrata')
         : (isExpense ? 'Nuova spesa' : 'Nuova entrata');
 
+    final isToday = _date.year == now.year &&
+        _date.month == now.month &&
+        _date.day == now.day;
+    final dateChip = isToday ? 'Oggi' : DateFormat('dd/MM').format(_date);
+
     // Riga di stato sotto la nota (solo spese nuove).
     String? aiStatus;
     if (isExpense && !editing) {
@@ -721,7 +895,7 @@ await widget.state.addIncome(i);
             ? 'Scelta con l\'AI dalla nota: puoi cambiarla'
             : 'Scelta automatica dalla nota: puoi cambiarla';
       } else {
-        aiStatus = 'Scrivi a cosa si riferisce: categoria e peso si compilano da soli';
+        aiStatus = 'Scrivilo qui: categoria e peso si compilano da soli';
       }
     }
 
@@ -736,317 +910,522 @@ await widget.state.addIncome(i);
       }
     }
 
-    return Scaffold(
-      body: SafeArea(
-        child: Stack(
+    final topInset = MediaQuery.paddingOf(context).top;
+    final compact = MediaQuery.sizeOf(context).height < 720;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: _pageBg,
+        body: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: EdgeInsets.zero,
           children: [
-            const BlueHeaderBackground(),
-            ListView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
+            // ---------- Blocco blu: titolo, Spesa/Entrata, importo ----------
+            ClipRRect(
+              borderRadius:
+                  const BorderRadius.vertical(bottom: Radius.circular(40)),
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment(-0.4, -1),
+                    end: Alignment(0.6, 1),
+                    colors: [
+                      Color(0xFF0A1640),
+                      Color(0xFF12349F),
+                      Color(0xFF2F5BFF),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 14),
-
-                // Spesa / Entrata
-                if (canChangeMode)
-                  Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Row(
-                      children: [
-                        _modeSegment(
-                          label: 'Spesa',
-                          icon: Icons.arrow_downward,
-                          selected: isExpense,
-                          accent: const Color(0xFFEF4444),
-                          onTap: () => setState(() => _mode = 0),
-                        ),
-                        _modeSegment(
-                          label: 'Entrata',
-                          icon: Icons.arrow_upward,
-                          selected: !isExpense,
-                          accent: const Color(0xFF16A34A),
-                          onTap: () => setState(() => _mode = 1),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                const SizedBox(height: 22),
-
-                // Importo in primo piano
-                Center(
-                  child: Text(
-                    isExpense ? 'Quanto hai speso?' : 'Quanto hai incassato?',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.85),
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                TextField(
-                  controller: _amountCtrl,
-                  autofocus: !editing,
-                  textAlign: TextAlign.center,
-                  textInputAction: TextInputAction.next,
-                  cursorColor: Colors.white,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 56,
-                    fontWeight: FontWeight.w900,
-                  ),
-                  decoration: InputDecoration(
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
-                    errorBorder: InputBorder.none,
-                    focusedErrorBorder: InputBorder.none,
-                    hintText: '0',
-                    hintStyle: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.4),
-                      fontSize: 56,
-                      fontWeight: FontWeight.w900,
-                    ),
-                    prefixText: '€ ',
-                    prefixStyle: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.8),
-                      fontSize: 40,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 18),
-
-                GlassCard(
-                  radius: 26,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Nota
-                        TextField(
-                          controller: _noteCtrl,
-                          onChanged: _onNoteChanged,
-                          textInputAction: TextInputAction.done,
-                          textCapitalization: TextCapitalization.sentences,
-                          decoration: InputDecoration(
-                            filled: true,
-                            fillColor: _fieldFill,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide.none,
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide.none,
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide(color: accent, width: 1.5),
-                            ),
-                            prefixIcon: const Icon(Icons.edit_note),
-                            labelText:
-                                isExpense ? 'A cosa si riferisce?' : 'Nota (opzionale)',
-                            hintText: isExpense
-                                ? 'es. caffè, benzina, regalo per la nonna'
-                                : null,
-                            suffixIcon: _aiBusy
-                                ? const Padding(
-                                    padding: EdgeInsets.all(14),
-                                    child: SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    ),
-                                  )
-                                : null,
+                child: Stack(
+                  children: [
+                    Positioned(
+                      right: -80,
+                      top: -60,
+                      child: Container(
+                        width: 300,
+                        height: 300,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [Color(0x886D5BF6), Color(0x006D5BF6)],
                           ),
                         ),
-
-                        if (aiStatus != null) ...[
-                          const SizedBox(height: 8),
+                      ),
+                    ),
+                    Positioned(
+                      left: -90,
+                      bottom: 10,
+                      child: Container(
+                        width: 280,
+                        height: 280,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        topInset + 12,
+                        20,
+                        compact ? 52 : 64,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Row(
                             children: [
-                              Icon(
-                                Icons.auto_awesome,
-                                size: 14,
-                                color: accent.withValues(alpha: 0.9),
+                              Semantics(
+                                button: true,
+                                label: 'Indietro',
+                                child: GestureDetector(
+                                  onTap: _goBack,
+                                  child: Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.22),
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.chevron_left_rounded,
+                                      color: Colors.white,
+                                      size: 28,
+                                    ),
+                                  ),
+                                ),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
-                                  aiStatus,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.black.withValues(alpha: 0.6),
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.5,
+                                  ),
+                                ),
+                              ),
+                              GestureDetector(
+                                onTap: _pickDate,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 7,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.18),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.calendar_month_rounded,
+                                        color: Colors.white,
+                                        size: 14,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        dateChip,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
                             ],
                           ),
-                        ],
 
-                        const SizedBox(height: 16),
-
-                        // Categoria
-                        _infoTile(
-                          icon: _iconFor(category),
-                          color: accent,
-                          label: 'Categoria',
-                          value: category,
-                          trailing: const Icon(Icons.keyboard_arrow_down),
-                          onTap: () => _pickCategory(
-                            isExpense: isExpense,
-                            accent: accent,
-                          ),
-                        ),
-
-                        if (isExpense) ...[
-                          const SizedBox(height: 16),
-                          const Text(
-                            'Come deve pesare sul budget?',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
+                          // Spesa / Entrata
+                          if (canChangeMode) ...[
+                            const SizedBox(height: 16),
+                            Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  _modeSegment(
+                                    label: 'Spesa',
+                                    icon: Icons.arrow_downward_rounded,
+                                    selected: isExpense,
+                                    accent: const Color(0xFFE2452A),
+                                    onTap: () => setState(() => _mode = 0),
+                                  ),
+                                  _modeSegment(
+                                    label: 'Entrata',
+                                    icon: Icons.arrow_upward_rounded,
+                                    selected: !isExpense,
+                                    accent: const Color(0xFF15803D),
+                                    onTap: () => setState(() => _mode = 1),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              _impactPill(
-                                impact: ExpenseImpact.daily,
-                                label: 'Giornaliera',
-                                accent: accent,
-                              ),
-                              _impactPill(
-                                impact: ExpenseImpact.weekly,
-                                label: 'Settimanale',
-                                accent: accent,
-                              ),
-                              _impactPill(
-                                impact: ExpenseImpact.cycle,
-                                label: 'Straordinaria',
-                                accent: accent,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 4),
+                          ],
+
+                          SizedBox(height: compact ? 16 : 26),
+                          Center(
                             child: Text(
-                              impactCaption(),
+                              (isExpense
+                                      ? 'Quanto hai speso?'
+                                      : 'Quanto hai incassato?')
+                                  .toUpperCase(),
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.black.withValues(alpha: 0.55),
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.6,
+                                color: Colors.white.withValues(alpha: 0.72),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          _amountField(editing: editing),
+                          const SizedBox(height: 8),
+                          Center(
+                            child: Container(
+                              width: 140,
+                              height: 3,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.28),
+                                borderRadius: BorderRadius.circular(2),
                               ),
                             ),
                           ),
                         ],
-
-                        const SizedBox(height: 16),
-
-                        // Data
-                        _infoTile(
-                          icon: Icons.calendar_today,
-                          color: const Color(0xFF2563EB),
-                          label: 'Data',
-                          value: DateFormat('dd/MM/yyyy').format(_date),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: _pickDate,
-                        ),
-
-                        const SizedBox(height: 20),
-
-                        // Salva
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(999),
-                            gradient: const LinearGradient(
-                              colors: [Color(0xFF1D4ED8), Color(0xFF2563EB)],
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                blurRadius: 18,
-                                offset: const Offset(0, 8),
-                                color: const Color(0xFF1D4ED8)
-                                    .withValues(alpha: 0.35),
-                              ),
-                            ],
-                          ),
-                          child: SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton.icon(
-                              onPressed: _save,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.transparent,
-                                shadowColor: Colors.transparent,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 16),
-                              ),
-                              icon: const Icon(Icons.check, color: Colors.white),
-                              label: Text(
-                                editing
-                                    ? 'Salva modifiche'
-                                    : (isExpense
-                                        ? 'Salva spesa'
-                                        : 'Salva entrata'),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 16),
-
-                Row(
-                  children: [
-                    _statTile(
-                      icon: Icons.south_west,
-                      color: const Color(0xFF16A34A),
-                      label: 'Entrate del mese',
-                      value: euro.format(monthIncome),
-                    ),
-                    const SizedBox(width: 12),
-                    _statTile(
-                      icon: Icons.north_east,
-                      color: const Color(0xFFEF4444),
-                      label: 'Spese del mese',
-                      value: euro.format(monthSpent),
+                      ),
                     ),
                   ],
                 ),
-              ],
+              ),
+            ),
+
+            // ---------- Scheda bianca che sale sul blu + riepilogo ----------
+            Transform.translate(
+              offset: const Offset(0, -36),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(32),
+                        boxShadow: [
+                          BoxShadow(
+                            color: _ink.withValues(alpha: 0.10),
+                            blurRadius: 40,
+                            offset: const Offset(0, 18),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Nota
+                          TextField(
+                            controller: _noteCtrl,
+                            onChanged: _onNoteChanged,
+                            textInputAction: TextInputAction.done,
+                            textCapitalization: TextCapitalization.sentences,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: _ink,
+                            ),
+                            decoration: InputDecoration(
+                              filled: true,
+                              fillColor: _pageBg,
+                              contentPadding:
+                                  const EdgeInsets.symmetric(vertical: 20),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(22),
+                                borderSide: BorderSide.none,
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(22),
+                                borderSide: BorderSide.none,
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(22),
+                                borderSide: const BorderSide(
+                                  color: Color(0xFFD9E2FF),
+                                  width: 1.5,
+                                ),
+                              ),
+                              hintText: isExpense
+                                  ? 'A cosa si riferisce?'
+                                  : 'Nota (opzionale)',
+                              hintStyle: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF94A3B8),
+                              ),
+                              prefixIcon: Padding(
+                                padding:
+                                    const EdgeInsets.only(left: 12, right: 10),
+                                child: Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE6EDFF),
+                                    borderRadius: BorderRadius.circular(13),
+                                  ),
+                                  child: const Icon(
+                                    Icons.edit_note_rounded,
+                                    color: _blue,
+                                    size: 22,
+                                  ),
+                                ),
+                              ),
+                              prefixIconConstraints:
+                                  const BoxConstraints(minWidth: 60),
+                              suffixIcon: _aiBusy
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(16),
+                                      child: SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          ),
+
+                          if (aiStatus != null) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF1EEFF),
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.auto_awesome,
+                                    size: 16,
+                                    color: Color(0xFF6D5BF6),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      aiStatus,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        height: 1.35,
+                                        color: Color(0xFF5B4BD6),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+
+                          const SizedBox(height: 14),
+
+                          // Categoria
+                          _infoTile(
+                            icon: _iconFor(category),
+                            color: accent,
+                            tint: accent.withValues(alpha: 0.12),
+                            label: 'Categoria',
+                            value: category,
+                            trailing: const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              color: _mute,
+                            ),
+                            onTap: () => _pickCategory(
+                              isExpense: isExpense,
+                              accent: accent,
+                            ),
+                          ),
+
+                          if (isExpense) ...[
+                            const SizedBox(height: 16),
+                            const Text(
+                              'Come deve pesare sul budget?',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                                color: _ink,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                _impactTile(
+                                  impact: ExpenseImpact.daily,
+                                  icon: Icons.wb_sunny_outlined,
+                                  title: 'Giornaliera',
+                                  sub: 'Oggi',
+                                  accent: accent,
+                                ),
+                                const SizedBox(width: 10),
+                                _impactTile(
+                                  impact: ExpenseImpact.weekly,
+                                  icon: Icons.date_range_rounded,
+                                  title: 'Settimanale',
+                                  sub: 'Questa settimana',
+                                  accent: accent,
+                                ),
+                                const SizedBox(width: 10),
+                                _impactTile(
+                                  impact: ExpenseImpact.cycle,
+                                  icon: Icons.show_chart_rounded,
+                                  title: 'Straordinaria',
+                                  sub: 'Tutto il mese',
+                                  accent: accent,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 4),
+                              child: Text(
+                                impactCaption(),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: _mute,
+                                ),
+                              ),
+                            ),
+                          ],
+
+                          const SizedBox(height: 14),
+
+                          // Data
+                          _infoTile(
+                            icon: Icons.calendar_month_rounded,
+                            color: _blue,
+                            tint: const Color(0xFFE6EDFF),
+                            label: 'Data',
+                            value: DateFormat('dd/MM/yyyy').format(_date),
+                            trailing: const Icon(
+                              Icons.chevron_right_rounded,
+                              color: _mute,
+                            ),
+                            onTap: _pickDate,
+                          ),
+
+                          const SizedBox(height: 18),
+
+                          // Salva
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(999),
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: saveColors,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  blurRadius: 30,
+                                  offset: const Offset(0, 16),
+                                  color: saveColors.first
+                                      .withValues(alpha: 0.40),
+                                ),
+                              ],
+                            ),
+                            child: SizedBox(
+                              width: double.infinity,
+                              height: 60,
+                              child: ElevatedButton.icon(
+                                onPressed: _save,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.transparent,
+                                  shadowColor: Colors.transparent,
+                                  elevation: 0,
+                                  shape: const StadiumBorder(),
+                                ),
+                                icon: const Icon(
+                                  Icons.check_rounded,
+                                  color: Colors.white,
+                                  size: 22,
+                                ),
+                                label: Text(
+                                  editing
+                                      ? 'Salva modifiche'
+                                      : (isExpense
+                                          ? 'Salva spesa'
+                                          : 'Salva entrata'),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    Row(
+                      children: [
+                        _statTile(
+                          icon: Icons.south_west_rounded,
+                          color: _green,
+                          tint: const Color(0xFFDDF6E8),
+                          label: 'Entrate del mese',
+                          value: euro.format(monthIncome),
+                        ),
+                        const SizedBox(width: 12),
+                        _statTile(
+                          icon: Icons.north_east_rounded,
+                          color: _coral,
+                          tint: const Color(0xFFFFE9E3),
+                          label: 'Spese del mese',
+                          value: euro.format(monthSpent),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),

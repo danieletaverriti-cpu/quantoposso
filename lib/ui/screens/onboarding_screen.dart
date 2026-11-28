@@ -1096,6 +1096,7 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
   Widget build(BuildContext context) {
     final value = _confirmMode ? _confirmPin : _firstPin;
     final theme = Theme.of(context);
+    final keySize = _pinKeySize(context, sideInsets: 76);
 
     return Scaffold(
       body: Stack(
@@ -1125,7 +1126,9 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
                         radius: 28,
                         child: Padding(
                           padding: const EdgeInsets.all(20),
+                          child: SingleChildScrollView(
                           child: Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               Container(
                                 width: 64,
@@ -1190,29 +1193,34 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                              const Spacer(),
+                              const SizedBox(height: 20),
                               Wrap(
                                 spacing: 12,
                                 runSpacing: 12,
+                                alignment: WrapAlignment.center,
                                 children: [
                                   for (final digit in ['1', '2', '3', '4', '5', '6', '7', '8', '9'])
                                     _AppPinButton(
                                       label: digit,
+                                      size: keySize,
                                       onTap: () => _onDigit(digit),
                                     ),
-                                  const SizedBox(width: 84),
+                                  SizedBox(width: keySize),
                                   _AppPinButton(
                                     label: '0',
+                                    size: keySize,
                                     onTap: () => _onDigit('0'),
                                   ),
                                   _AppPinButton(
                                     icon: Icons.backspace_outlined,
+                                    size: keySize,
                                     onTap: _backspace,
                                   ),
                                 ],
                               ),
                               const SizedBox(height: 10),
                             ],
+                          ),
                           ),
                         ),
                       ),
@@ -1228,25 +1236,39 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
   }
 }
 
+/// Misura dei tasti del PIN in base allo schermo: sugli iPhone piccoli si
+/// restringono, cosi la tastiera numerica sta sempre tutta in vista.
+double _pinKeySize(BuildContext context, {required double sideInsets}) {
+  final s = MediaQuery.sizeOf(context);
+  var k = (s.width - sideInsets - 24 - 4) / 3;
+  if (s.height < 700 && k > 68) k = 68;
+  if (k > 84) k = 84;
+  if (k < 56) k = 56;
+  return k;
+}
+
 class _AppPinButton extends StatelessWidget {
   final String? label;
   final IconData? icon;
+  final double size;
   final VoidCallback onTap;
 
   const _AppPinButton({
     this.label,
     this.icon,
+    this.size = 84,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 84,
-      height: 84,
+      width: size,
+      height: size,
       child: ElevatedButton(
         onPressed: onTap,
         style: ElevatedButton.styleFrom(
+          padding: EdgeInsets.zero,
           shape: const CircleBorder(),
           backgroundColor: Colors.white,
           foregroundColor: const Color(0xFF1D4ED8),

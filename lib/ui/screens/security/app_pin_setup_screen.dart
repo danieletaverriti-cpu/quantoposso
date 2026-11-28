@@ -60,6 +60,7 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
   Widget build(BuildContext context) {
     final value = _confirmMode ? _confirmPin : _firstPin;
     final theme = Theme.of(context);
+    final keySize = _pinKeySize(context, sideInsets: 32);
 
     return Scaffold(
       body: Stack(
@@ -91,8 +92,10 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
                   ),
                   const SizedBox(height: 30),
                   Expanded(
+                    child: Center(
+                      child: SingleChildScrollView(
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         const Icon(Icons.lock, color: Colors.white, size: 50),
                         const SizedBox(height: 20),
@@ -133,15 +136,18 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
                         Wrap(
                           spacing: 12,
                           runSpacing: 12,
+                          alignment: WrapAlignment.center,
                           children: [
                             for (final d in ['1','2','3','4','5','6','7','8','9'])
-                              _btn(d, () => _onDigit(d)),
-                            const SizedBox(width: 84),
-                            _btn('0', () => _onDigit('0')),
-                            _btnIcon(Icons.backspace, _backspace),
+                              _btn(d, () => _onDigit(d), keySize),
+                            SizedBox(width: keySize),
+                            _btn('0', () => _onDigit('0'), keySize),
+                            _btnIcon(Icons.backspace, _backspace, keySize),
                           ],
                         ),
                       ],
+                    ),
+                      ),
                     ),
                   ),
                 ],
@@ -153,10 +159,10 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
     );
   }
 
-  Widget _btn(String text, VoidCallback onTap) {
+  Widget _btn(String text, VoidCallback onTap, double size) {
     return SizedBox(
-      width: 84,
-      height: 84,
+      width: size,
+      height: size,
       child: ElevatedButton(
         onPressed: onTap,
         style: ElevatedButton.styleFrom(
@@ -174,10 +180,10 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
     );
   }
 
-  Widget _btnIcon(IconData icon, VoidCallback onTap) {
+  Widget _btnIcon(IconData icon, VoidCallback onTap, double size) {
     return SizedBox(
-      width: 84,
-      height: 84,
+      width: size,
+      height: size,
       child: ElevatedButton(
         onPressed: onTap,
         style: ElevatedButton.styleFrom(
@@ -188,4 +194,15 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
       ),
     );
   }
+}
+
+/// Misura dei tasti del PIN in base allo schermo: sugli iPhone piccoli si
+/// restringono, cosi la tastiera numerica sta sempre tutta in vista.
+double _pinKeySize(BuildContext context, {required double sideInsets}) {
+  final s = MediaQuery.sizeOf(context);
+  var k = (s.width - sideInsets - 24 - 4) / 3;
+  if (s.height < 700 && k > 68) k = 68;
+  if (k > 84) k = 84;
+  if (k < 56) k = 56;
+  return k;
 }

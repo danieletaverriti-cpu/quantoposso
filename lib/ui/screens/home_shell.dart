@@ -352,7 +352,12 @@ void openAdd({required int mode}) {
           ),
           child: Builder(
             builder: (context) {
-              final profileName = (widget.state.profile?.name ?? '').trim();
+              final profileName = (widget.state.profile?.name ?? '')
+                  .trim()
+                  .split(RegExp(r'\s+'))
+                  .where((w) => w.isNotEmpty)
+                  .map((w) => w[0].toUpperCase() + w.substring(1))
+                  .join(' ');
               final initial = profileName.isEmpty
                   ? 'Q'
                   : profileName[0].toUpperCase();
