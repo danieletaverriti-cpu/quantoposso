@@ -363,299 +363,694 @@ await widget.state.addIncome(i);
     }
   }
 
+  static const List<String> _expenseCategories = [
+    'Abbigliamento',
+    'Animali',
+    'Auto',
+    'Bar',
+    'Bollette',
+    'Casa',
+    'Cura Personale',
+    'Hobby',
+    'Farmacia',
+    'Regali',
+    'Ristorante',
+    'Salute',
+    'Spesa alimentare',
+    'Sport',
+    'Svago',
+    'Tasse',
+    'Tecnologia',
+    'Trasporti',
+    'Varie',
+    'Viaggi',
+  ];
+
+  static const List<String> _incomeCategories = [
+    'Stipendio',
+    'Straordinari',
+    'Bonus',
+    'Rimborso',
+    'Altro',
+  ];
+
+  static const Map<String, IconData> _categoryIcons = {
+    'Abbigliamento': Icons.checkroom,
+    'Animali': Icons.pets,
+    'Auto': Icons.directions_car,
+    'Bar': Icons.local_cafe,
+    'Bollette': Icons.receipt_long,
+    'Casa': Icons.home,
+    'Cura Personale': Icons.spa,
+    'Hobby': Icons.palette,
+    'Farmacia': Icons.local_pharmacy,
+    'Regali': Icons.card_giftcard,
+    'Ristorante': Icons.restaurant,
+    'Salute': Icons.favorite,
+    'Spesa alimentare': Icons.shopping_cart,
+    'Sport': Icons.fitness_center,
+    'Svago': Icons.theaters,
+    'Tasse': Icons.account_balance,
+    'Tecnologia': Icons.devices,
+    'Trasporti': Icons.directions_bus,
+    'Varie': Icons.category,
+    'Viaggi': Icons.flight,
+    'Stipendio': Icons.payments,
+    'Straordinari': Icons.schedule,
+    'Bonus': Icons.emoji_events,
+    'Rimborso': Icons.replay,
+    'Altro': Icons.more_horiz,
+  };
+
+  static const Color _fieldFill = Color(0xFFF1F5F9);
+
+  IconData _iconFor(String category) =>
+      _categoryIcons[category] ?? Icons.category;
+
+  Future<void> _pickCategory({
+    required bool isExpense,
+    required Color accent,
+  }) async {
+    final cats = isExpense ? _expenseCategories : _incomeCategories;
+    final current = isExpense ? _expenseCategory : _incomeCategory;
+
+    final res = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Scegli la categoria',
+                style: Theme.of(ctx)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final c in cats)
+                    ChoiceChip(
+                      showCheckmark: false,
+                      avatar: Icon(
+                        _iconFor(c),
+                        size: 18,
+                        color: c == current ? accent : Colors.black54,
+                      ),
+                      label: Text(c),
+                      selected: c == current,
+                      selectedColor: accent.withValues(alpha: 0.14),
+                      onSelected: (_) => Navigator.pop(ctx, c),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (res == null || !mounted) return;
+    setState(() {
+      if (isExpense) {
+        _categoryTouched = true;
+        _expenseCategory = res;
+      } else {
+        _incomeCategory = res;
+      }
+    });
+  }
+
+  Widget _infoTile({
+    required IconData icon,
+    required Color color,
+    required String label,
+    required String value,
+    VoidCallback? onTap,
+    Widget? trailing,
+  }) {
+    return Material(
+      color: _fieldFill,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: color, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.black.withValues(alpha: 0.55),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      value,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (trailing != null) trailing,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _impactPill({
+    required ExpenseImpact impact,
+    required String label,
+    required Color accent,
+  }) {
+    final selected = _expenseImpact == impact;
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => setState(() {
+            _impactTouched = true;
+            _expenseImpact = impact;
+          }),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(
+              color: selected ? accent.withValues(alpha: 0.12) : _fieldFill,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected ? accent : Colors.transparent,
+                width: 1.5,
+              ),
+            ),
+            child: Center(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? accent : Colors.black54,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _modeSegment({
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required Color accent,
+    required VoidCallback? onTap,
+  }) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: selected ? accent : Colors.white.withValues(alpha: 0.85),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: selected ? accent : Colors.white.withValues(alpha: 0.85),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _statTile({
+    required IconData icon,
+    required Color color,
+    required String label,
+    required String value,
+  }) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.85),
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+              blurRadius: 16,
+              offset: const Offset(0, 8),
+              color: Colors.black.withValues(alpha: 0.07),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.black.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    // categorie estese
     final selectedMode = (_forcedMode ?? _mode);
-final isExpense = selectedMode == 0;
+    final isExpense = selectedMode == 0;
+    final editing = widget.editing != null;
+    final canChangeMode = !editing && _forcedMode == null;
 
-final Color activeColor = isExpense ? const Color(0xFFEF4444) : const Color(0xFF16A34A); // rosso / verde
-    final expenseCategories = <String>[
-  'Abbigliamento',
-  'Animali',
-  'Auto',
-  'Bar',
-  'Bollette',
-  'Casa',
-  'Cura Personale',
-  'Hobby',
-  'Farmacia',
-  'Regali',
-  'Ristorante',
-  'Salute',
-  'Spesa alimentare',
-  'Sport',
-  'Svago',
-  'Tasse',
-  'Tecnologia',
-  'Trasporti',
-  'Varie',
-  'Viaggi',
-];
+    final accent =
+        isExpense ? const Color(0xFFEF4444) : const Color(0xFF16A34A);
 
-    final incomeCategories = <String>[
-      'Stipendio',
-      'Straordinari',
-      'Bonus',
-      'Rimborso',
-      'Altro',
-    ];
+    final category = isExpense ? _expenseCategory : _incomeCategory;
 
-    
     final euro = NumberFormat.currency(locale: 'it_IT', symbol: '€');
-
     final now = DateTime.now();
     final monthIncome = widget.state.incomes
         .where((i) => i.date.year == now.year && i.date.month == now.month)
         .fold<double>(0, (s, i) => s + i.amount);
-
     final monthSpent = widget.state.expenses
         .where((e) => e.date.year == now.year && e.date.month == now.month)
         .fold<double>(0, (s, e) => s + e.amount);
 
-    Widget kv(String k, String v) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(k),
-            Text(v, style: const TextStyle(fontWeight: FontWeight.w700)),
-          ],
-        ),
-      );
+    final title = editing
+        ? (isExpense ? 'Modifica spesa' : 'Modifica entrata')
+        : (isExpense ? 'Nuova spesa' : 'Nuova entrata');
+
+    // Riga di stato sotto la nota (solo spese nuove).
+    String? aiStatus;
+    if (isExpense && !editing) {
+      if (_aiBusy) {
+        aiStatus = 'Sto cercando la categoria con l\'AI...';
+      } else if (_autoGuessed && !_categoryTouched) {
+        aiStatus = _autoFromAi
+            ? 'Scelta con l\'AI dalla nota: puoi cambiarla'
+            : 'Scelta automatica dalla nota: puoi cambiarla';
+      } else {
+        aiStatus = 'Scrivi a cosa si riferisce: categoria e peso si compilano da soli';
+      }
     }
 
-    final canChangeMode = widget.editing == null && _forcedMode == null;
-return Scaffold(
-  body: SafeArea(child: Stack(
-  children: [
-    const BlueHeaderBackground(),
-    ListView(
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.all(12),
-      children: [
-        GlassCard(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                Icon(isExpense ? Icons.remove_circle_outline : Icons.add_circle_outline),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    widget.editing == null ? 'Aggiungi movimento' : 'Modifica movimento',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
+    String impactCaption() {
+      switch (_expenseImpact) {
+        case ExpenseImpact.daily:
+          return 'Pesa sul budget di oggi';
+        case ExpenseImpact.weekly:
+          return 'Distribuita sui giorni della settimana';
+        case ExpenseImpact.cycle:
+          return 'Distribuita su tutto il ciclo (spesa straordinaria)';
+      }
+    }
 
-        GlassCard(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Scaffold(
+      body: SafeArea(
+        child: Stack(
+          children: [
+            const BlueHeaderBackground(),
+            ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
               children: [
                 Text(
-                  'Riepilogo mese',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w800),
+                  title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
-                const SizedBox(height: 8),
-                kv('Entrate registrate', euro.format(monthIncome)),
-                kv('Spese registrate', euro.format(monthSpent)),
-              ],
-            ),
-          ),
-        ),
+                const SizedBox(height: 14),
 
-        const SizedBox(height: 12),
+                // Spesa / Entrata
+                if (canChangeMode)
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      children: [
+                        _modeSegment(
+                          label: 'Spesa',
+                          icon: Icons.arrow_downward,
+                          selected: isExpense,
+                          accent: const Color(0xFFEF4444),
+                          onTap: () => setState(() => _mode = 0),
+                        ),
+                        _modeSegment(
+                          label: 'Entrata',
+                          icon: Icons.arrow_upward,
+                          selected: !isExpense,
+                          accent: const Color(0xFF16A34A),
+                          onTap: () => setState(() => _mode = 1),
+                        ),
+                      ],
+                    ),
+                  ),
 
-        GlassCard(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: 
+                const SizedBox(height: 22),
 
-SegmentedButton<int>(
-  style: ButtonStyle(
-    // colore quando SELEZIONATO
-    backgroundColor: WidgetStateProperty.resolveWith((states) {
-      if (states.contains(WidgetState.selected)) {
-        return activeColor.withValues(alpha: 0.18);
-      }
-      return Colors.transparent;
-    }),
-    // bordo
-    side: WidgetStateProperty.resolveWith((states) {
-      if (states.contains(WidgetState.selected)) {
-        return BorderSide(color: activeColor.withValues(alpha: 0.55));
-      }
-      return BorderSide(color: Colors.black.withValues(alpha: 0.12));
-    }),
-    // testo + icona
-    foregroundColor: WidgetStateProperty.resolveWith((states) {
-      if (states.contains(WidgetState.selected)) return activeColor;
-      return Colors.black.withValues(alpha: 0.70);
-    }),
-  ),
-  segments: const [
-    ButtonSegment(value: 0, icon: Icon(Icons.remove), label: Text('Spesa')),
-    ButtonSegment(value: 1, icon: Icon(Icons.add), label: Text('Entrata')),
-  ],
-  selected: {selectedMode},
-  onSelectionChanged: canChangeMode ? (s) => setState(() => _mode = s.first) : null,
-),
-          ),
-        ),
-
-        const SizedBox(height: 12),
-
-        GlassCard(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              children: [
+                // Importo in primo piano
+                Center(
+                  child: Text(
+                    isExpense ? 'Quanto hai speso?' : 'Quanto hai incassato?',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
                 TextField(
                   controller: _amountCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  autofocus: !editing,
+                  textAlign: TextAlign.center,
+                  textInputAction: TextInputAction.next,
+                  cursorColor: Colors.white,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 56,
+                    fontWeight: FontWeight.w900,
+                  ),
                   decoration: InputDecoration(
-                    labelText: isExpense ? 'Importo spesa' : 'Importo entrata',
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    errorBorder: InputBorder.none,
+                    focusedErrorBorder: InputBorder.none,
+                    hintText: '0',
+                    hintStyle: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.4),
+                      fontSize: 56,
+                      fontWeight: FontWeight.w900,
+                    ),
                     prefixText: '€ ',
+                    prefixStyle: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.8),
+                      fontSize: 40,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
 
-                const SizedBox(height: 12),
+                const SizedBox(height: 18),
 
-                DropdownButtonFormField<String>(
-                  key: ValueKey(
-                    'cat_${isExpense}_${isExpense ? _expenseCategory : _incomeCategory}',
-                  ),
-                  initialValue: isExpense ? _expenseCategory : _incomeCategory,
-                  items: (isExpense ? expenseCategories : incomeCategories)
-                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                      .toList(),
-                  onChanged: (v) {
-                    setState(() {
-                      if (isExpense) {
-                        _categoryTouched = true;
-                        _expenseCategory = v ?? 'Varie';
-                      } else {
-                        _incomeCategory = v ?? 'Stipendio';
-                      }
-                    });
-                  },
-                  decoration: InputDecoration(
-                    labelText: 'Categoria',
-                    helperText: !isExpense
-                        ? null
-                        : _aiBusy
-                            ? 'Sto cercando la categoria con l\'AI...'
-                            : (_autoGuessed && !_categoryTouched)
-                                ? (_autoFromAi
-                                    ? 'Scelta con l\'AI dalla nota: puoi cambiarla'
-                                    : 'Scelta automatica dalla nota: puoi cambiarla')
+                GlassCard(
+                  radius: 26,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Nota
+                        TextField(
+                          controller: _noteCtrl,
+                          onChanged: _onNoteChanged,
+                          textInputAction: TextInputAction.done,
+                          textCapitalization: TextCapitalization.sentences,
+                          decoration: InputDecoration(
+                            filled: true,
+                            fillColor: _fieldFill,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide.none,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide.none,
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide(color: accent, width: 1.5),
+                            ),
+                            prefixIcon: const Icon(Icons.edit_note),
+                            labelText:
+                                isExpense ? 'A cosa si riferisce?' : 'Nota (opzionale)',
+                            hintText: isExpense
+                                ? 'es. caffè, benzina, regalo per la nonna'
                                 : null,
+                            suffixIcon: _aiBusy
+                                ? const Padding(
+                                    padding: EdgeInsets.all(14),
+                                    child: SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                        ),
+
+                        if (aiStatus != null) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.auto_awesome,
+                                size: 14,
+                                color: accent.withValues(alpha: 0.9),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  aiStatus,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.black.withValues(alpha: 0.6),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+
+                        const SizedBox(height: 16),
+
+                        // Categoria
+                        _infoTile(
+                          icon: _iconFor(category),
+                          color: accent,
+                          label: 'Categoria',
+                          value: category,
+                          trailing: const Icon(Icons.keyboard_arrow_down),
+                          onTap: () => _pickCategory(
+                            isExpense: isExpense,
+                            accent: accent,
+                          ),
+                        ),
+
+                        if (isExpense) ...[
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Come deve pesare sul budget?',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              _impactPill(
+                                impact: ExpenseImpact.daily,
+                                label: 'Giornaliera',
+                                accent: accent,
+                              ),
+                              _impactPill(
+                                impact: ExpenseImpact.weekly,
+                                label: 'Settimanale',
+                                accent: accent,
+                              ),
+                              _impactPill(
+                                impact: ExpenseImpact.cycle,
+                                label: 'Straordinaria',
+                                accent: accent,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: Text(
+                              impactCaption(),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.black.withValues(alpha: 0.55),
+                              ),
+                            ),
+                          ),
+                        ],
+
+                        const SizedBox(height: 16),
+
+                        // Data
+                        _infoTile(
+                          icon: Icons.calendar_today,
+                          color: const Color(0xFF2563EB),
+                          label: 'Data',
+                          value: DateFormat('dd/MM/yyyy').format(_date),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: _pickDate,
+                        ),
+
+                        const SizedBox(height: 20),
+
+                        // Salva
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF1D4ED8), Color(0xFF2563EB)],
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                blurRadius: 18,
+                                offset: const Offset(0, 8),
+                                color: const Color(0xFF1D4ED8)
+                                    .withValues(alpha: 0.35),
+                              ),
+                            ],
+                          ),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              onPressed: _save,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.transparent,
+                                shadowColor: Colors.transparent,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 16),
+                              ),
+                              icon: const Icon(Icons.check, color: Colors.white),
+                              label: Text(
+                                editing
+                                    ? 'Salva modifiche'
+                                    : (isExpense
+                                        ? 'Salva spesa'
+                                        : 'Salva entrata'),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-if (isExpense) ...[
-  const SizedBox(height: 12),
-  DropdownButtonFormField<ExpenseImpact>(
-    key: ValueKey('impact_$_expenseImpact'),
-    initialValue: _expenseImpact,
-    items: const [
-      DropdownMenuItem(
-        value: ExpenseImpact.daily,
-        child: Text('Giornaliera'),
-      ),
-      DropdownMenuItem(
-        value: ExpenseImpact.weekly,
-        child: Text('Settimanale'),
-      ),
-      DropdownMenuItem(
-        value: ExpenseImpact.cycle,
-        child: Text('Straordinaria (tutto il ciclo)'),
-      ),
-    ],
-    onChanged: (v) {
-      if (v == null) return;
-      setState(() {
-        _impactTouched = true;
-        _expenseImpact = v;
-      });
-    },
-    decoration: const InputDecoration(
-      labelText: 'Come deve pesare sul budget?',
-    ),
-  ),
-],
-                const SizedBox(height: 12),
-
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Data'),
-                  subtitle: Text(DateFormat('dd/MM/yyyy').format(_date)),
-                  trailing: const Icon(Icons.calendar_today),
-                  onTap: _pickDate,
-                ),
-
-                const SizedBox(height: 12),
-
-                TextField(
-                  controller: _noteCtrl,
-                  onChanged: _onNoteChanged,
-                  decoration: const InputDecoration(labelText: 'Nota (opzionale)'),
                 ),
 
                 const SizedBox(height: 16),
 
-                SizedBox(
-                  width: double.infinity,
-                  child: DecoratedBox(
-  decoration: BoxDecoration(
-    borderRadius: BorderRadius.circular(999),
-    gradient: const LinearGradient(
-      colors: [Color(0xFF1D4ED8), Color(0xFF2563EB)],
-    ),
-  ),
-  child: ElevatedButton.icon(
-    onPressed: _save,
-    style: ElevatedButton.styleFrom(
-      backgroundColor: Colors.transparent,
-      shadowColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(999),
-      ),
-      padding: const EdgeInsets.symmetric(vertical: 14),
-    ),
-    icon: const Icon(Icons.save, color: Colors.white),
-    label: Text(
-      widget.editing == null ? 'Salva' : 'Salva modifiche',
-      style: const TextStyle(
-        color: Colors.white,
-        fontWeight: FontWeight.w900,
-      ),
-    ),
-  ),
-)
+                Row(
+                  children: [
+                    _statTile(
+                      icon: Icons.south_west,
+                      color: const Color(0xFF16A34A),
+                      label: 'Entrate del mese',
+                      value: euro.format(monthIncome),
+                    ),
+                    const SizedBox(width: 12),
+                    _statTile(
+                      icon: Icons.north_east,
+                      color: const Color(0xFFEF4444),
+                      label: 'Spese del mese',
+                      value: euro.format(monthSpent),
+                    ),
+                  ],
                 ),
               ],
             ),
-          ),
+          ],
         ),
-      ],
-    ),
-    ],
-  ),
-),
-);
+      ),
+    );
   }
 }
