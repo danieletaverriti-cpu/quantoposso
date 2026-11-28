@@ -400,589 +400,1465 @@ void _showAppInfo() {
     applicationLegalese: '© 2026 Quanto Posso',
   );
 }
+  // ---------------------------------------------------------------------
+  // Interfaccia
+  // ---------------------------------------------------------------------
+
+  String? _proExpiryLabel(SettingsModel s) {
+    final iso = s.proExpiryDateIso;
+    if (iso == null) return null;
+    final d = DateTime.tryParse(iso);
+    if (d == null) return null;
+    return DateFormat('dd/MM/yyyy').format(d);
+  }
+
+  static String _hhmm(int h, int m) =>
+      '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: widget.state,
       builder: (context, _) {
-        final theme = Theme.of(context);
         final s = widget.state.settings;
-        final euro = NumberFormat.currency(locale: 'it_IT', symbol: '€');
+        final isPro = widget.state.isProActive;
+        final topInset = MediaQuery.paddingOf(context).top;
+        final bottomInset = MediaQuery.paddingOf(context).bottom;
+
         final avatarPath = s.profileAvatarPath;
-final hasAvatar = avatarPath != null &&
-    avatarPath.isNotEmpty &&
-    File(avatarPath).existsSync();
+        final hasAvatar = avatarPath != null &&
+            avatarPath.isNotEmpty &&
+            File(avatarPath).existsSync();
+        final ImageProvider? avatarImage =
+            hasAvatar ? FileImage(File(avatarPath)) : null;
 
         return Scaffold(
-          appBar: AppBar(
-  backgroundColor: Colors.transparent,
-  elevation: 0,
-  scrolledUnderElevation: 0,
-  leading: IconButton(
-    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-    onPressed: () => Navigator.of(context).maybePop(),
-  ),
-  title: Text(
-    'Menù',
-    style: theme.textTheme.titleLarge?.copyWith(
-      color: Colors.white,
-      fontWeight: FontWeight.w900,
-    ),
-  ),
-  actions: const [
-    Padding(
-      padding: EdgeInsets.only(right: 12),
-      child: CircleAvatar(
-        radius: 18,
-        backgroundColor: Colors.white,
-        child: Icon(Icons.tune, color: Color(0xFF1E40AF)),
-      ),
-    ),
-  ],
-),
-extendBodyBehindAppBar: true,
-
-          backgroundColor: Colors.transparent,
-          body: Stack(
+          backgroundColor: _Ui.bg,
+          body: ListView(
+            padding: EdgeInsets.zero,
             children: [
-              const _BlueHeaderBackground(),
-              ListView(
-                padding: const EdgeInsets.fromLTRB(16, 110, 16, 24),
-                children: [
-                 
-
-_GlassCard(
-  child: Padding(
-    padding: const EdgeInsets.all(14),
-    child: Row(
-      children: [
-        GestureDetector(
-          onTap: _pickAvatar,
-          child: CircleAvatar(
-  radius: 26,
-  backgroundColor: Colors.white,
-  backgroundImage: hasAvatar ? FileImage(File(avatarPath)) : null,
-  child: !hasAvatar
-      ? const Icon(Icons.person, color: Color(0xFF1E40AF))
-      : null,
-),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Profilo', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900)),
-              const SizedBox(height: 4),
-              Text(
-                'Tocca l’avatar per scegliere una foto',
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              _SettingsHero(
+                topInset: topInset,
+                name: (s.profileName ?? '').trim(),
+                avatar: avatarImage,
+                isPro: isPro,
+                expiry: _proExpiryLabel(s),
+                onBack: () => Navigator.of(context).maybePop(),
+                onPickAvatar: _pickAvatar,
+                onClearAvatar: hasAvatar ? _clearAvatar : null,
+                onUpgrade: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => ProScreen(state: widget.state),
+                    ),
+                  );
+                },
               ),
-            ],
-          ),
-        ),
-        IconButton(
-          tooltip: 'Rimuovi foto',
-          onPressed: hasAvatar ? _clearAvatar : null,
-          icon: const Icon(Icons.delete_outline),
-        ),
-      ],
-    ),
-  ),
-),
-                  // RISPARMIO
-                  _GlassCard(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Risparmio',
-                            style: theme.textTheme.titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w900),
-                          ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _savingCtrl,
-                            keyboardType:
-                                const TextInputType.numberWithOptions(decimal: true),
-                            onChanged: (_) {
-                              _debounce?.cancel();
-                              _debounce =
-                                  Timer(const Duration(milliseconds: 400), () async {
-                                final v = _parseEuro(_savingCtrl.text);
-                                if (v == null || v < 0) return;
-                                await widget.state
-                                    .saveSettings(s.copyWith(monthlySaving: v));
-                                await _applyAllSchedules(widget.state.settings);
-                              });
-                            },
-                            decoration: InputDecoration(
-                              labelText: 'Risparmio mensile',
-                              prefixText: '€ ',
-                              helperText:
-                                  'Attuale: ${euro.format(s.monthlySaving)}',
-                              border: const OutlineInputBorder(),
-                            ),
-                          ),
-
-const SizedBox(height: 18),
-
-Text(
-  'Il tuo mese',
-  style: theme.textTheme.titleSmall?.copyWith(
-    fontWeight: FontWeight.w900,
-  ),
-),
-const SizedBox(height: 6),
-Text(
-  'Il tuo mese va da stipendio a stipendio. Il giorno di paga serve a stimare quando inizia e finisce: puoi cambiarlo se cambia lavoro o data di accredito.',
-  style: theme.textTheme.bodySmall?.copyWith(
-    color: theme.colorScheme.onSurfaceVariant,
-    height: 1.3,
-  ),
-),
-const SizedBox(height: 12),
-
-Row(
-  children: [
-    Text(
-      'Giorno ${s.paydayDay}',
-      style: theme.textTheme.titleLarge?.copyWith(
-        fontWeight: FontWeight.w900,
-      ),
-    ),
-    const Spacer(),
-    IconButton(
-      onPressed: () async {
-        final newDay = (s.paydayDay - 1).clamp(1, 31);
-        final updated = s.copyWith(paydayDay: newDay);
-        await widget.state.saveSettings(updated);
-      },
-      icon: const Icon(Icons.remove_circle_outline),
-    ),
-    IconButton(
-      onPressed: () async {
-        final newDay = (s.paydayDay + 1).clamp(1, 31);
-        final updated = s.copyWith(paydayDay: newDay);
-        await widget.state.saveSettings(updated);
-      },
-      icon: const Icon(Icons.add_circle_outline),
-    ),
-  ],
-),
-
-SliderTheme(
-  data: SliderTheme.of(context).copyWith(
-    trackHeight: 6,
-    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
-    overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
-  ),
-  child: Slider(
-    min: 1,
-    max: 31,
-    divisions: 30,
-    value: (_paydayDayDraft ?? s.paydayDay.toDouble()).clamp(1, 31),
-    label: (_paydayDayDraft ?? s.paydayDay.toDouble()).round().toString(),
-
-    onChanged: (v) {
-      setState(() => _paydayDayDraft = v);
-    },
-
-    onChangeEnd: (v) async {
-      final updated = s.copyWith(paydayDay: v.round());
-      await widget.state.saveSettings(updated);
-
-      if (mounted) {
-        setState(() => _paydayDayDraft = updated.paydayDay.toDouble());
-      }
-    },
-  ),
-),
-Row(
-  children: [
-    Text(
-      '1',
-      style: theme.textTheme.labelMedium?.copyWith(
-        color: theme.colorScheme.onSurfaceVariant,
-      ),
-    ),
-    const Spacer(),
-    Text(
-      '31',
-      style: theme.textTheme.labelMedium?.copyWith(
-        color: theme.colorScheme.onSurfaceVariant,
-      ),
-    ),
-  ],
-),
-
-                        ],
+              Padding(
+                padding: EdgeInsets.fromLTRB(16, 18, 16, 28 + bottomInset),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildMonthCard(s),
+                    const SizedBox(height: 14),
+                    _buildNotificationsCard(s),
+                    if (_kAppLockVisible) ...[
+                      const SizedBox(height: 14),
+                      _buildSecurityCard(s),
+                    ],
+                    const _SectionLabel('Privacy'),
+                    _buildPrivacyCard(),
+                    const _SectionLabel('Strumenti'),
+                    _buildToolsCard(isPro),
+                    const _SectionLabel('Supporto'),
+                    _buildSupportCard(),
+                    const SizedBox(height: 22),
+                    const Center(
+                      child: Text(
+                        'Quanto Posso · © 2026',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _Ui.faint,
+                        ),
                       ),
                     ),
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  // NOTIFICHE
-                  _GlassCard(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Notifiche',
-                            style: theme.textTheme.titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w900),
-                          ),
-                          const SizedBox(height: 10),
-
-                          // MATTINA
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Budget al mattino'),
-                            subtitle: Text(
-                              'Orario: ${s.morningBudgetHour.toString().padLeft(2, '0')}:${s.morningBudgetMinute.toString().padLeft(2, '0')}',
-                            ),
-                            value: s.morningBudgetEnabled,
-                            onChanged: (v) async {
-                              await NotificationsService.instance
-                                  .requestPermissionsIfNeeded();
-                              final updated = s.copyWith(morningBudgetEnabled: v);
-                              await widget.state.saveSettings(updated);
-                              await _applyAllSchedules(updated);
-                            },
-                          ),
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(Icons.schedule),
-                            title: const Text('Imposta orario budget mattino'),
-                            enabled: s.morningBudgetEnabled,
-                            onTap: !s.morningBudgetEnabled
-                                ? null
-                                : () => _pickTime(
-                                      initialHour: s.morningBudgetHour,
-                                      initialMinute: s.morningBudgetMinute,
-                                      onPicked: (t) async {
-                                        final updated = s.copyWith(
-                                          morningBudgetHour: t.hour,
-                                          morningBudgetMinute: t.minute,
-                                        );
-                                        await widget.state.saveSettings(updated);
-                                        await _applyAllSchedules(updated);
-                                      },
-                                    ),
-                          ),
-
-                          const Divider(height: 20),
-
-                          // SERA
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Esito giornata'),
-                            subtitle: Text(
-                              'Orario: ${s.eveningStatusHour.toString().padLeft(2, '0')}:${s.eveningStatusMinute.toString().padLeft(2, '0')}',
-                            ),
-                            value: s.eveningStatusEnabled,
-                            onChanged: (v) async {
-                              await NotificationsService.instance
-                                  .requestPermissionsIfNeeded();
-                              final updated = s.copyWith(eveningStatusEnabled: v);
-                              await widget.state.saveSettings(updated);
-                              await _applyAllSchedules(updated);
-                            },
-                          ),
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(Icons.schedule),
-                            title: const Text('Imposta orario esito giornata'),
-                            enabled: s.eveningStatusEnabled,
-                            onTap: !s.eveningStatusEnabled
-                                ? null
-                                : () => _pickTime(
-                                      initialHour: s.eveningStatusHour,
-                                      initialMinute: s.eveningStatusMinute,
-                                      onPicked: (t) async {
-                                        final updated = s.copyWith(
-                                          eveningStatusHour: t.hour,
-                                          eveningStatusMinute: t.minute,
-                                        );
-                                        await widget.state.saveSettings(updated);
-                                        await _applyAllSchedules(updated);
-                                      },
-                                    ),
-                          ),
-
-                          const Divider(height: 20),
-
-                          // PROMEMORIA SPESE
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Promemoria inserimento spese'),
-                            subtitle: Text(
-                              'Orario: ${s.expenseReminderHour.toString().padLeft(2, '0')}:${s.expenseReminderMinute.toString().padLeft(2, '0')}',
-                            ),
-                            value: s.expenseReminderEnabled,
-                            onChanged: (v) async {
-                              await NotificationsService.instance
-                                  .requestPermissionsIfNeeded();
-                              final updated =
-                                  s.copyWith(expenseReminderEnabled: v);
-                              await widget.state.saveSettings(updated);
-                              await _applyAllSchedules(updated);
-                            },
-                          ),
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(Icons.schedule),
-                            title: const Text('Imposta orario promemoria spese'),
-                            enabled: s.expenseReminderEnabled,
-                            onTap: !s.expenseReminderEnabled
-                                ? null
-                                : () => _pickTime(
-                                      initialHour: s.expenseReminderHour,
-                                      initialMinute: s.expenseReminderMinute,
-                                      onPicked: (t) async {
-                                        final updated = s.copyWith(
-                                          expenseReminderHour: t.hour,
-                                          expenseReminderMinute: t.minute,
-                                        );
-                                        await widget.state.saveSettings(updated);
-                                        await _applyAllSchedules(updated);
-                                      },
-                                    ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-
-const SizedBox(height: 12),
-/*
-_GlassCard(
-  child: Padding(
-    padding: const EdgeInsets.all(14),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Sicurezza',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        const SizedBox(height: 10),
-
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Blocca app'),
-          subtitle: Text(
-            s.appLockEnabled
-                ? 'Protezione attiva'
-                : 'Protezione disattivata',
-          ),
-          value: s.appLockEnabled,
-          onChanged: (v) async {
-            if (!v) {
-              final updated = s.copyWith(
-                appLockEnabled: false,
-                appLockType: 'none',
-                clearAppLockPin: true,
-              );
-              await widget.state.saveSettings(updated);
-              return;
-            }
-
-            if (!mounted) return;
-
-            showModalBottomSheet(
-              context: context,
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              builder: (_) {
-                return SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text(
-                          'Scegli il blocco app',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-
-                        ListTile(
-                          leading: const Icon(Icons.face_rounded),
-                          title: const Text('Face ID / impronta'),
-                          onTap: () async {
-                            Navigator.of(context).pop();
-                            final updated = s.copyWith(
-                              appLockEnabled: true,
-                              appLockType: 'biometric',
-                              clearAppLockPin: true,
-                              appLockSetupCompleted: true,
-                            );
-                            await widget.state.saveSettings(updated);
-                          },
-                        ),
-
-                        ListTile(
-                          leading: const Icon(Icons.pin_rounded),
-                          title: const Text('PIN a 4 cifre'),
-                          onTap: () async {
-                            Navigator.of(context).pop();
-
-                            await Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => AppPinSetupScreen(
-                                  onCompleted: (pin) async {
-                                    final updated = widget.state.settings.copyWith(
-                                      appLockEnabled: true,
-                                      appLockType: 'pin',
-                                      appLockPin: pin,
-                                      appLockSetupCompleted: true,
-                                    );
-                                    await widget.state.saveSettings(updated);
-                                    if (!mounted) return;
-                                    Navigator.of(context).pop();
-                                  },
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-
-                        ListTile(
-                          leading: const Icon(Icons.security_rounded),
-                          title: const Text('Biometria + PIN'),
-                          onTap: () async {
-                            Navigator.of(context).pop();
-
-                            await Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => AppPinSetupScreen(
-                                  onCompleted: (pin) async {
-                                    final updated = widget.state.settings.copyWith(
-                                      appLockEnabled: true,
-                                      appLockType: 'biometric_pin',
-                                      appLockPin: pin,
-                                      appLockSetupCompleted: true,
-                                    );
-                                    await widget.state.saveSettings(updated);
-                                    if (!mounted) return;
-                                    Navigator.of(context).pop();
-                                  },
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            );
-          },
-        ),
-
-        if (s.appLockEnabled) ...[
-          const Divider(),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.lock_outline_rounded),
-            title: const Text('Tipo di blocco'),
-            subtitle: Text(
-              switch (s.appLockType) {
-                'biometric' => 'Face ID / impronta',
-                'pin' => 'PIN a 4 cifre',
-                'biometric_pin' => 'Biometria + PIN',
-                _ => 'Nessuno',
-              },
-            ),
-          ),
-        ],
-      ],
-    ),
-  ),
-),
-
-*/ //da rimuovere commento a inizio e fine per sbloccare funzione nel settings 
-
-                  const SizedBox(height: 12),
-_GlassCard(
-  child: Padding(
-    padding: const EdgeInsets.all(14),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-
-        Text(
-          'Supporto',
-          style: theme.textTheme.titleMedium
-              ?.copyWith(fontWeight: FontWeight.w900),
-        ),
-
-        const SizedBox(height: 10),
-
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.support_agent_outlined),
-          title: const Text('Assistenza'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _openSupportPage,
-        ),
-
-        const Divider(),
-
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.privacy_tip_outlined),
-          title: const Text('Privacy Policy'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _openPrivacyPage,
-        ),
-
-        const Divider(),
-
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.gavel_outlined),
-          title: const Text('Termini e condizioni'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _openTermsPage,
-        ),
-
-        const Divider(),
-
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.mail_outline),
-          title: const Text('Contattaci'),
-          subtitle: const Text('quantoposso.app@gmail.com'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _openEmailSupport,
-        ),
-      ],
-    ),
-  ),
-),
-
-
-                ],
+                  ],
+                ),
               ),
             ],
           ),
         );
       },
+    );
+  }
+
+  // ---------------------------- Il tuo mese ----------------------------
+
+  Widget _buildMonthCard(SettingsModel s) {
+    final euro = NumberFormat.currency(locale: 'it_IT', symbol: '€');
+    final draft = (_paydayDayDraft ?? s.paydayDay.toDouble())
+        .clamp(1.0, 31.0)
+        .toDouble();
+
+    InputBorder border([Color color = Colors.transparent, double w = 0]) {
+      return OutlineInputBorder(
+        borderRadius: BorderRadius.circular(22),
+        borderSide: w == 0 ? BorderSide.none : BorderSide(color: color, width: w),
+      );
+    }
+
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const _IconTile(
+                icon: Icons.calendar_month_rounded,
+                bg: Color(0xFFE6EDFF),
+                fg: _Ui.blue,
+                size: 42,
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: _CardTitle(
+                  'Il tuo mese',
+                  subtitle: 'Va da stipendio a stipendio',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'Il giorno di paga serve a stimare quando inizia e finisce il tuo mese: puoi cambiarlo se cambi lavoro o data di accredito.',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              height: 1.4,
+              color: _Ui.mute,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+            decoration: BoxDecoration(
+              color: _Ui.bg,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Giorno di paga',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: _Ui.mute,
+                        ),
+                      ),
+                      Text(
+                        '${s.paydayDay}',
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
+                          color: _Ui.ink,
+                          fontFeatures: _Ui.numberFeatures,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                _RoundBtn(
+                  icon: Icons.remove_rounded,
+                  filled: false,
+                  onTap: () async {
+                    final newDay = (s.paydayDay - 1).clamp(1, 31).toInt();
+                    final updated = s.copyWith(paydayDay: newDay);
+                    await widget.state.saveSettings(updated);
+                  },
+                ),
+                const SizedBox(width: 8),
+                _RoundBtn(
+                  icon: Icons.add_rounded,
+                  filled: true,
+                  onTap: () async {
+                    final newDay = (s.paydayDay + 1).clamp(1, 31).toInt();
+                    final updated = s.copyWith(paydayDay: newDay);
+                    await widget.state.saveSettings(updated);
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 6,
+              activeTrackColor: _Ui.blue,
+              inactiveTrackColor: const Color(0xFFE2E8F0),
+              thumbColor: _Ui.blue,
+              overlayColor: _Ui.blue.withValues(alpha: 0.12),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 11),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 20),
+            ),
+            child: Slider(
+              min: 1,
+              max: 31,
+              divisions: 30,
+              value: draft,
+              label: draft.round().toString(),
+              onChanged: (v) {
+                setState(() => _paydayDayDraft = v);
+              },
+              onChangeEnd: (v) async {
+                final updated = s.copyWith(paydayDay: v.round());
+                await widget.state.saveSettings(updated);
+
+                if (mounted) {
+                  setState(() => _paydayDayDraft = updated.paydayDay.toDouble());
+                }
+              },
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '1',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: _Ui.faint,
+                  ),
+                ),
+                Text(
+                  '31',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: _Ui.faint,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Divider(height: 1, thickness: 1, color: _Ui.line),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              const _IconTile(
+                icon: Icons.savings_outlined,
+                bg: Color(0xFFDDF6E8),
+                fg: _Ui.green,
+                size: 42,
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: _CardTitle(
+                  'Risparmio',
+                  subtitle: 'Quanto vuoi mettere da parte ogni mese',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _savingCtrl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: _Ui.ink,
+            ),
+            onChanged: (_) {
+              _debounce?.cancel();
+              _debounce = Timer(const Duration(milliseconds: 400), () async {
+                final v = _parseEuro(_savingCtrl.text);
+                if (v == null || v < 0) return;
+                await widget.state.saveSettings(
+                  widget.state.settings.copyWith(monthlySaving: v),
+                );
+                await _applyAllSchedules(widget.state.settings);
+              });
+            },
+            decoration: InputDecoration(
+              labelText: 'Risparmio mensile',
+              prefixText: '€ ',
+              helperText: 'Attuale: ${euro.format(s.monthlySaving)}',
+              filled: true,
+              fillColor: _Ui.bg,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+              border: border(),
+              enabledBorder: border(),
+              focusedBorder: border(_Ui.blue, 1.6),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ----------------------------- Notifiche -----------------------------
+
+  Widget _notifBlock({
+    required IconData icon,
+    required Color bg,
+    required Color fg,
+    required String title,
+    required String subtitle,
+    required bool enabled,
+    required int hour,
+    required int minute,
+    required ValueChanged<bool> onToggle,
+    required VoidCallback onTime,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              _IconTile(icon: icon, bg: bg, fg: fg, size: 42),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: _Ui.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: _Ui.mute,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _Toggle(value: enabled, onChanged: onToggle),
+            ],
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            alignment: Alignment.topCenter,
+            child: enabled
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 10, left: 56),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Orario',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: _Ui.mute,
+                            ),
+                          ),
+                        ),
+                        _TimeChip(text: _hhmm(hour, minute), onTap: onTime),
+                      ],
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNotificationsCard(SettingsModel s) {
+    const divider = Divider(
+      height: 1,
+      thickness: 1,
+      indent: 74,
+      endIndent: 18,
+      color: _Ui.line,
+    );
+
+    return _Card(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(18, 10, 18, 4),
+            child: _CardTitle('Notifiche'),
+          ),
+          _notifBlock(
+            icon: Icons.wb_sunny_outlined,
+            bg: const Color(0xFFFFF1D6),
+            fg: const Color(0xFFB45309),
+            title: 'Budget al mattino',
+            subtitle: 'Quanto puoi spendere oggi',
+            enabled: s.morningBudgetEnabled,
+            hour: s.morningBudgetHour,
+            minute: s.morningBudgetMinute,
+            onToggle: (v) async {
+              await NotificationsService.instance.requestPermissionsIfNeeded();
+              final updated = s.copyWith(morningBudgetEnabled: v);
+              await widget.state.saveSettings(updated);
+              await _applyAllSchedules(updated);
+            },
+            onTime: () => _pickTime(
+              initialHour: s.morningBudgetHour,
+              initialMinute: s.morningBudgetMinute,
+              onPicked: (t) async {
+                final updated = s.copyWith(
+                  morningBudgetHour: t.hour,
+                  morningBudgetMinute: t.minute,
+                );
+                await widget.state.saveSettings(updated);
+                await _applyAllSchedules(updated);
+              },
+            ),
+          ),
+          divider,
+          _notifBlock(
+            icon: Icons.nights_stay_outlined,
+            bg: const Color(0xFFE6EDFF),
+            fg: _Ui.blue,
+            title: 'Esito giornata',
+            subtitle: 'Com’è andata oggi',
+            enabled: s.eveningStatusEnabled,
+            hour: s.eveningStatusHour,
+            minute: s.eveningStatusMinute,
+            onToggle: (v) async {
+              await NotificationsService.instance.requestPermissionsIfNeeded();
+              final updated = s.copyWith(eveningStatusEnabled: v);
+              await widget.state.saveSettings(updated);
+              await _applyAllSchedules(updated);
+            },
+            onTime: () => _pickTime(
+              initialHour: s.eveningStatusHour,
+              initialMinute: s.eveningStatusMinute,
+              onPicked: (t) async {
+                final updated = s.copyWith(
+                  eveningStatusHour: t.hour,
+                  eveningStatusMinute: t.minute,
+                );
+                await widget.state.saveSettings(updated);
+                await _applyAllSchedules(updated);
+              },
+            ),
+          ),
+          divider,
+          _notifBlock(
+            icon: Icons.edit_notifications_outlined,
+            bg: const Color(0xFFFFE9E3),
+            fg: _Ui.coral,
+            title: 'Promemoria spese',
+            subtitle: 'Se dimentichi di inserirle',
+            enabled: s.expenseReminderEnabled,
+            hour: s.expenseReminderHour,
+            minute: s.expenseReminderMinute,
+            onToggle: (v) async {
+              await NotificationsService.instance.requestPermissionsIfNeeded();
+              final updated = s.copyWith(expenseReminderEnabled: v);
+              await widget.state.saveSettings(updated);
+              await _applyAllSchedules(updated);
+            },
+            onTime: () => _pickTime(
+              initialHour: s.expenseReminderHour,
+              initialMinute: s.expenseReminderMinute,
+              onPicked: (t) async {
+                final updated = s.copyWith(
+                  expenseReminderHour: t.hour,
+                  expenseReminderMinute: t.minute,
+                );
+                await widget.state.saveSettings(updated);
+                await _applyAllSchedules(updated);
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ----------------------------- Sicurezza -----------------------------
+  // Nascosta come nella versione precedente: per mostrarla basta mettere
+  // _kAppLockVisible = true (in cima a questo file).
+
+  Future<void> _onAppLockToggle(bool v, SettingsModel s) async {
+    if (!v) {
+      final updated = s.copyWith(
+        appLockEnabled: false,
+        appLockType: 'none',
+        clearAppLockPin: true,
+      );
+      await widget.state.saveSettings(updated);
+      return;
+    }
+
+    if (!mounted) return;
+    _showLockSheet(s);
+  }
+
+  Widget _lockOption({
+    required IconData icon,
+    required String title,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: _Ui.bg,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: Row(
+            children: [
+              _IconTile(
+                icon: icon,
+                bg: const Color(0xFFE6EDFF),
+                fg: _Ui.blue,
+                size: 40,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: _Ui.ink,
+                  ),
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: _Ui.faint),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showLockSheet(SettingsModel s) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(36)),
+      ),
+      builder: (_) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 44,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE2E8F0),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'Scegli il blocco app',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: _Ui.ink,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _lockOption(
+                  icon: Icons.face_rounded,
+                  title: 'Face ID / impronta',
+                  onTap: () async {
+                    Navigator.of(context).pop();
+                    final updated = s.copyWith(
+                      appLockEnabled: true,
+                      appLockType: 'biometric',
+                      clearAppLockPin: true,
+                      appLockSetupCompleted: true,
+                    );
+                    await widget.state.saveSettings(updated);
+                  },
+                ),
+                const SizedBox(height: 10),
+                _lockOption(
+                  icon: Icons.pin_rounded,
+                  title: 'PIN a 4 cifre',
+                  onTap: () async {
+                    Navigator.of(context).pop();
+
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => AppPinSetupScreen(
+                          onCompleted: (pin) async {
+                            final updated = widget.state.settings.copyWith(
+                              appLockEnabled: true,
+                              appLockType: 'pin',
+                              appLockPin: pin,
+                              appLockSetupCompleted: true,
+                            );
+                            await widget.state.saveSettings(updated);
+                            if (!mounted) return;
+                            Navigator.of(context).pop();
+                          },
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
+                _lockOption(
+                  icon: Icons.security_rounded,
+                  title: 'Biometria + PIN',
+                  onTap: () async {
+                    Navigator.of(context).pop();
+
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => AppPinSetupScreen(
+                          onCompleted: (pin) async {
+                            final updated = widget.state.settings.copyWith(
+                              appLockEnabled: true,
+                              appLockType: 'biometric_pin',
+                              appLockPin: pin,
+                              appLockSetupCompleted: true,
+                            );
+                            await widget.state.saveSettings(updated);
+                            if (!mounted) return;
+                            Navigator.of(context).pop();
+                          },
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSecurityCard(SettingsModel s) {
+    final typeLabel = switch (s.appLockType) {
+      'biometric' => 'Face ID / impronta',
+      'pin' => 'PIN a 4 cifre',
+      'biometric_pin' => 'Biometria + PIN',
+      _ => 'Nessuno',
+    };
+
+    return _Card(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        children: [
+          _SettingsRow(
+            icon: Icons.lock_outline_rounded,
+            bg: const Color(0xFFDDF6E8),
+            fg: _Ui.green,
+            title: 'Blocca app',
+            subtitle: s.appLockEnabled
+                ? 'Protezione attiva · $typeLabel'
+                : 'Protezione disattivata',
+            trailing: _Toggle(
+              value: s.appLockEnabled,
+              onChanged: (v) => _onAppLockToggle(v, s),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------ Privacy ------------------------------
+
+  Widget _buildPrivacyCard() {
+    return const _Card(
+      padding: EdgeInsets.fromLTRB(0, 8, 0, 14),
+      child: _AiConsentRow(),
+    );
+  }
+
+  // ----------------------------- Strumenti -----------------------------
+
+  Widget _buildToolsCard(bool isPro) {
+    return _Card(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: _SettingsRow(
+        icon: Icons.ios_share_rounded,
+        bg: const Color(0xFFE6EDFF),
+        fg: _Ui.blue,
+        title: 'Esporta e backup',
+        subtitle: 'Esporta i dati, crea e ripristina un backup',
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!isPro) ...[
+              const _ProBadge(),
+              const SizedBox(width: 8),
+            ],
+            const Icon(Icons.chevron_right_rounded, color: _Ui.faint),
+          ],
+        ),
+        onTap: _openTools,
+      ),
+    );
+  }
+
+  // ----------------------------- Supporto -----------------------------
+
+  Widget _buildSupportCard() {
+    const divider = Divider(
+      height: 1,
+      thickness: 1,
+      indent: 74,
+      endIndent: 18,
+      color: _Ui.line,
+    );
+    const chevron = Icon(Icons.chevron_right_rounded, color: _Ui.faint);
+
+    return _Card(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        children: [
+          _SettingsRow(
+            icon: Icons.support_agent_outlined,
+            bg: const Color(0xFFFFF1D6),
+            fg: const Color(0xFFB45309),
+            title: 'Assistenza',
+            trailing: chevron,
+            onTap: _openSupportPage,
+          ),
+          divider,
+          _SettingsRow(
+            icon: Icons.privacy_tip_outlined,
+            bg: const Color(0xFFE6EDFF),
+            fg: _Ui.blue,
+            title: 'Privacy Policy',
+            trailing: chevron,
+            onTap: _openPrivacyPage,
+          ),
+          divider,
+          _SettingsRow(
+            icon: Icons.gavel_outlined,
+            bg: const Color(0xFFF1F5F9),
+            fg: const Color(0xFF475569),
+            title: 'Termini e condizioni',
+            trailing: chevron,
+            onTap: _openTermsPage,
+          ),
+          divider,
+          _SettingsRow(
+            icon: Icons.mail_outline_rounded,
+            bg: const Color(0xFFFFE9E3),
+            fg: _Ui.coral,
+            title: 'Contattaci',
+            subtitle: 'quantoposso.app@gmail.com',
+            trailing: chevron,
+            onTap: _openEmailSupport,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Stile e componenti (nuova grafica)
+// ---------------------------------------------------------------------------
+
+/// Metti true per mostrare di nuovo la sezione "Blocca app" nelle impostazioni.
+/// (Era nascosta anche nella versione precedente.)
+const bool _kAppLockVisible = false;
+
+class _Ui {
+  static const ink = Color(0xFF0F172A);
+  static const mute = Color(0xFF64748B);
+  static const faint = Color(0xFF94A3B8);
+  static const bg = Color(0xFFF4F6FB);
+  static const blue = Color(0xFF2F5BFF);
+  static const navy = Color(0xFF12349F);
+  static const coral = Color(0xFFF0512F);
+  static const green = Color(0xFF16A34A);
+  static const violet = Color(0xFF6D5BF6);
+  static const gold = Color(0xFFF5B63D);
+  static const line = Color(0xFFEDF1F8);
+
+  static const numberFeatures = [FontFeature.tabularFigures()];
+
+  static List<BoxShadow> shadow([double alpha = 0.06]) => [
+        BoxShadow(
+          color: ink.withValues(alpha: alpha),
+          blurRadius: 24,
+          offset: const Offset(0, 10),
+        ),
+      ];
+}
+
+class _Card extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  const _Card({
+    required this.child,
+    this.padding = const EdgeInsets.all(18),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: _Ui.shadow(),
+      ),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(padding: padding, child: child),
+      ),
+    );
+  }
+}
+
+class _IconTile extends StatelessWidget {
+  final IconData icon;
+  final Color bg;
+  final Color fg;
+  final double size;
+
+  const _IconTile({
+    required this.icon,
+    required this.bg,
+    required this.fg,
+    this.size = 40,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(size * 0.34),
+      ),
+      child: Icon(icon, color: fg, size: size * 0.5),
+    );
+  }
+}
+
+class _CardTitle extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  const _CardTitle(this.title, {this.subtitle});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+            color: _Ui.ink,
+          ),
+        ),
+        if (subtitle != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            subtitle!,
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: _Ui.mute,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  final String text;
+  const _SectionLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 24, 6, 10),
+      child: Text(
+        text.toUpperCase(),
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.4,
+          color: _Ui.mute,
+        ),
+      ),
+    );
+  }
+}
+
+class _Toggle extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _Toggle({required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return Switch(
+      value: value,
+      onChanged: onChanged,
+      thumbColor: const WidgetStatePropertyAll(Colors.white),
+      trackColor: WidgetStateProperty.resolveWith((states) {
+        return states.contains(WidgetState.selected)
+            ? _Ui.blue
+            : const Color(0xFFCBD5E1);
+      }),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+    );
+  }
+}
+
+class _TimeChip extends StatelessWidget {
+  final String text;
+  final VoidCallback onTap;
+
+  const _TimeChip({required this.text, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFFE6EDFF),
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.schedule_rounded, size: 15, color: _Ui.blue),
+              const SizedBox(width: 6),
+              Text(
+                text,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: _Ui.blue,
+                  fontFeatures: _Ui.numberFeatures,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RoundBtn extends StatelessWidget {
+  final IconData icon;
+  final bool filled;
+  final VoidCallback onTap;
+
+  const _RoundBtn({
+    required this.icon,
+    required this.filled,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: filled ? _Ui.blue : Colors.white,
+      elevation: filled ? 0 : 1.5,
+      shadowColor: _Ui.ink.withValues(alpha: 0.18),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 42,
+          height: 42,
+          child: Icon(
+            icon,
+            size: 22,
+            color: filled ? Colors.white : _Ui.ink,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProBadge extends StatelessWidget {
+  const _ProBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: _Ui.gold,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: const Text(
+        'PRO',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.6,
+          color: Color(0xFF5A3A00),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsRow extends StatelessWidget {
+  final IconData icon;
+  final Color bg;
+  final Color fg;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  const _SettingsRow({
+    required this.icon,
+    required this.bg,
+    required this.fg,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+        child: Row(
+          children: [
+            _IconTile(icon: icon, bg: bg, fg: fg, size: 42),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: _Ui.ink,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 1),
+                    Text(
+                      subtitle!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: _Ui.mute,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (trailing != null) ...[
+              const SizedBox(width: 8),
+              trailing!,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Consenso all'analisi AI delle note: si puo dare o ritirare in ogni momento.
+class _AiConsentRow extends StatefulWidget {
+  const _AiConsentRow();
+
+  @override
+  State<_AiConsentRow> createState() => _AiConsentRowState();
+}
+
+class _AiConsentRowState extends State<_AiConsentRow> {
+  bool _value = false;
+
+  @override
+  void initState() {
+    super.initState();
+    AiService.instance.consentDecision().then((v) {
+      if (mounted) setState(() => _value = v == true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SettingsRow(
+          icon: Icons.auto_awesome_rounded,
+          bg: const Color(0xFFF1EEFF),
+          fg: _Ui.violet,
+          title: 'Analisi AI delle note',
+          subtitle: 'Categoria e peso della spesa (Pro)',
+          trailing: _Toggle(
+            value: _value,
+            onChanged: (v) async {
+              setState(() => _value = v);
+              await AiService.instance.setConsent(v);
+            },
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(18, 2, 18, 0),
+          child: Text(
+            'Se attiva, il testo della nota e l\'importo vengono inviati al nostro '
+            'server e ad Anthropic per proporre categoria e peso della spesa. '
+            'Se disattiva, non viene inviato nulla.',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              height: 1.45,
+              color: _Ui.mute,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SettingsHero extends StatelessWidget {
+  final double topInset;
+  final String name;
+  final ImageProvider? avatar;
+  final bool isPro;
+  final String? expiry;
+  final VoidCallback onBack;
+  final VoidCallback onPickAvatar;
+  final VoidCallback? onClearAvatar;
+  final VoidCallback onUpgrade;
+
+  const _SettingsHero({
+    required this.topInset,
+    required this.name,
+    required this.avatar,
+    required this.isPro,
+    required this.expiry,
+    required this.onBack,
+    required this.onPickAvatar,
+    required this.onClearAvatar,
+    required this.onUpgrade,
+  });
+
+  Widget _avatar() {
+    final initial =
+        name.isEmpty ? null : String.fromCharCode(name.runes.first).toUpperCase();
+
+    return GestureDetector(
+      onTap: onPickAvatar,
+      child: SizedBox(
+        width: 88,
+        height: 88,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: 84,
+              height: 84,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.85),
+                  width: 3,
+                ),
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFFF9A8B), _Ui.violet],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                image: avatar == null
+                    ? null
+                    : DecorationImage(image: avatar!, fit: BoxFit.cover),
+              ),
+              child: avatar != null
+                  ? null
+                  : (initial != null
+                      ? Text(
+                          initial,
+                          style: const TextStyle(
+                            fontSize: 32,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.person_rounded,
+                          size: 38,
+                          color: Colors.white,
+                        )),
+            ),
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.2),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.photo_camera_rounded,
+                  size: 16,
+                  color: _Ui.navy,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _planPill() {
+    if (isPro) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFFF5B63D), Color(0xFFF59E0B)],
+          ),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.workspace_premium_rounded,
+              size: 15,
+              color: Color(0xFF5A3A00),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                expiry == null ? 'Pro attivo' : 'Pro attivo · fino al $expiry',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF5A3A00),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Material(
+      color: Colors.white.withValues(alpha: 0.16),
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onUpgrade,
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Piano gratuito · Passa a Pro',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+              SizedBox(width: 2),
+              Icon(Icons.chevron_right_rounded, size: 16, color: Colors.white),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(20, topInset + 10, 20, 30),
+      decoration: const BoxDecoration(
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(40)),
+        gradient: LinearGradient(
+          begin: Alignment(-0.4, -1),
+          end: Alignment(0.6, 1),
+          colors: [Color(0xFF0A1640), Color(0xFF12349F), Color(0xFF2F5BFF)],
+        ),
+      ),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            right: -120,
+            top: -110,
+            child: IgnorePointer(
+              child: Container(
+                width: 300,
+                height: 300,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [Color(0x886D5BF6), Color(0x006D5BF6)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Material(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: onBack,
+                      child: const SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: Icon(
+                          Icons.arrow_back_rounded,
+                          color: Colors.white,
+                          size: 22,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'Impostazioni',
+                      style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  _avatar(),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name.isEmpty ? 'Il tuo profilo' : name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _planPill(),
+                        ),
+                        const SizedBox(height: 6),
+                        if (onClearAvatar != null)
+                          GestureDetector(
+                            onTap: onClearAvatar,
+                            child: Text(
+                              'Rimuovi foto',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                decoration: TextDecoration.underline,
+                                decorationColor:
+                                    Colors.white.withValues(alpha: 0.6),
+                                color: Colors.white.withValues(alpha: 0.8),
+                              ),
+                            ),
+                          )
+                        else
+                          Text(
+                            'Tocca la foto per cambiarla',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.white.withValues(alpha: 0.75),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

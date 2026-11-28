@@ -1,12 +1,38 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import 'package:quantoposso/app/state.dart';
 import 'package:quantoposso/data/models.dart';
 import 'package:quantoposso/services/category_guesser.dart';
 import 'package:quantoposso/services/salary_cycle.dart';
 import 'add_movement_screen.dart' as add;
+
+// ---------------------------------------------------------------------------
+// Stile
+// ---------------------------------------------------------------------------
+
+class _Ui {
+  static const ink = Color(0xFF0F172A);
+  static const mute = Color(0xFF64748B);
+  static const faint = Color(0xFF94A3B8);
+  static const bg = Color(0xFFF4F6FB);
+  static const blue = Color(0xFF2F5BFF);
+  static const navy = Color(0xFF12349F);
+  static const line = Color(0xFFEDF1F8);
+  static const green = Color(0xFF16A34A);
+  static const red = Color(0xFFEF4444);
+  static const gold = Color(0xFFF5B63D);
+
+  static List<BoxShadow> shadow([double alpha = 0.06]) => [
+        BoxShadow(
+          color: ink.withValues(alpha: alpha),
+          blurRadius: 24,
+          offset: const Offset(0, 10),
+        ),
+      ];
+
+  static const numberFeatures = [FontFeature.tabularFigures()];
+}
 
 enum _MoveTypeFilter { all, expense, income }
 
@@ -20,6 +46,92 @@ enum _PeriodFilter {
   custom,
 }
 
+enum _Sort { recent, amountDesc, amountAsc }
+
+String _periodName(_PeriodFilter p) {
+  switch (p) {
+    case _PeriodFilter.cycle:
+      return 'Ciclo attuale';
+    case _PeriodFilter.thisMonth:
+      return 'Questo mese';
+    case _PeriodFilter.lastMonth:
+      return 'Mese scorso';
+    case _PeriodFilter.last7Days:
+      return 'Ultimi 7 giorni';
+    case _PeriodFilter.last30Days:
+      return 'Ultimi 30 giorni';
+    case _PeriodFilter.thisYear:
+      return 'Quest’anno';
+    case _PeriodFilter.custom:
+      return 'Personalizzato';
+  }
+}
+
+String _impactLabel(ExpenseImpact i) {
+  switch (i) {
+    case ExpenseImpact.daily:
+      return 'Giornaliera';
+    case ExpenseImpact.weekly:
+      return 'Settimanale';
+    case ExpenseImpact.cycle:
+      return 'Straordinaria';
+  }
+}
+
+final NumberFormat _cents = NumberFormat('#,##0.00', 'it_IT');
+
+/// Importo sempre con due decimali: 1.234,50
+String _money(double v) => _cents.format(v);
+
+String _capitalize(String s) =>
+    s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+/// I filtri scelti nel foglio, applicati tutti insieme.
+class _Filters {
+  final _PeriodFilter period;
+  final DateTime? from;
+  final DateTime? to;
+  final String category;
+  final _Sort sort;
+
+  const _Filters({
+    required this.period,
+    required this.from,
+    required this.to,
+    required this.category,
+    required this.sort,
+  });
+
+  _Filters copyWith({
+    _PeriodFilter? period,
+    DateTime? from,
+    DateTime? to,
+    String? category,
+    _Sort? sort,
+    bool clearDates = false,
+  }) {
+    return _Filters(
+      period: period ?? this.period,
+      from: clearDates ? null : (from ?? this.from),
+      to: clearDates ? null : (to ?? this.to),
+      category: category ?? this.category,
+      sort: sort ?? this.sort,
+    );
+  }
+
+  static const initial = _Filters(
+    period: _PeriodFilter.cycle,
+    from: null,
+    to: null,
+    category: 'Tutte',
+    sort: _Sort.recent,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Schermata
+// ---------------------------------------------------------------------------
+
 class MovementsScreen extends StatefulWidget {
   final AppState state;
   const MovementsScreen({super.key, required this.state});
@@ -30,15 +142,10 @@ class MovementsScreen extends StatefulWidget {
 
 class _MovementsScreenState extends State<MovementsScreen> {
   _MoveTypeFilter _type = _MoveTypeFilter.all;
-  _PeriodFilter _period = _PeriodFilter.cycle;
-
-  String _category = 'Tutte';
-  DateTime? _from;
-  DateTime? _to;
+  _Filters _f = _Filters.initial;
 
   final _searchCtrl = TextEditingController();
   String _query = '';
-  bool _showFilters = false;
 
   @override
   void dispose() {
@@ -47,171 +154,190 @@ class _MovementsScreenState extends State<MovementsScreen> {
   }
 
   bool get _filtersActive =>
-      _category != 'Tutte' || _period != _PeriodFilter.cycle;
+      _f.category != 'Tutte' ||
+      _f.period != _PeriodFilter.cycle ||
+      _f.sort != _Sort.recent;
 
-  void _resetFilters() {
+  bool get _anythingActive =>
+      _filtersActive || _query.isNotEmpty || _type != _MoveTypeFilter.all;
+
+  void _resetAll() {
     setState(() {
-      _category = 'Tutte';
-      _period = _PeriodFilter.cycle;
-      _from = null;
-      _to = null;
+      _f = _Filters.initial;
+      _type = _MoveTypeFilter.all;
       _query = '';
       _searchCtrl.clear();
     });
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: widget.state,
-      builder: (context, _) {
-        final theme = Theme.of(context);
-        final euro = NumberFormat.currency(locale: 'it_IT', symbol: '€');
+  // ----------------------------- dati -----------------------------
 
-        // 1) Build unified list
-        final all = <_MoveItem>[];
-        for (final e in widget.state.expenses) {
-          all.add(_MoveItem.expense(
-            id: e.id,
-            amount: e.amount,
-            category: e.category,
-            date: e.date,
-            note: e.note,
-            impact: e.impact,
-          ));
-        }
-        for (final i in widget.state.incomes) {
-          all.add(_MoveItem.income(
-            id: i.id,
-            amount: i.amount,
-            category: i.category,
-            date: i.date,
-            note: i.note,
-          ));
-        }
-        all.sort((a, b) => b.date.compareTo(a.date));
+  List<_MoveItem> _allItems() {
+    final all = <_MoveItem>[];
+    for (final e in widget.state.expenses) {
+      all.add(_MoveItem.expense(
+        id: e.id,
+        amount: e.amount,
+        category: e.category,
+        date: e.date,
+        note: e.note,
+        impact: e.impact,
+      ));
+    }
+    for (final i in widget.state.incomes) {
+      all.add(_MoveItem.income(
+        id: i.id,
+        amount: i.amount,
+        category: i.category,
+        date: i.date,
+        note: i.note,
+      ));
+    }
+    all.sort((a, b) => b.date.compareTo(a.date));
+    return all;
+  }
 
-        // 2) Categories available
-        final availableCats = <String>{'Tutte'};
-        for (final m in all) {
-          if (_type == _MoveTypeFilter.expense && m.isIncome) continue;
-          if (_type == _MoveTypeFilter.income && !m.isIncome) continue;
-          availableCats.add(m.category);
-        }
-        final catList = availableCats.toList()
-          ..sort((a, b) {
-            if (a == 'Tutte') return -1;
-            if (b == 'Tutte') return 1;
-            return a.compareTo(b);
-          });
+  /// Inizio e fine (esclusa) del periodo scelto.
+  (DateTime, DateTime) _range(_Filters f) {
+    final now = DateTime.now();
+    final today0 = DateTime(now.year, now.month, now.day);
 
-        if (!availableCats.contains(_category)) _category = 'Tutte';
+    DateTime firstOfMonth(DateTime d) => DateTime(d.year, d.month, 1);
+    DateTime firstOfNextMonth(DateTime d) => (d.month == 12)
+        ? DateTime(d.year + 1, 1, 1)
+        : DateTime(d.year, d.month + 1, 1);
 
-        // 3) Period range
-        final now = DateTime.now();
-        DateTime start;
-        DateTime endExclusive;
+    switch (f.period) {
+      case _PeriodFilter.cycle:
+        final st = widget.state.settings;
+        final cycle = SalaryCycleService.estimateCycle(
+          today: now,
+          paydayDay: st.paydayDay,
+          lastSalaryDateIso: st.lastSalaryDateIso,
+          useRealSalaryCycle: st.useRealSalaryCycle,
+        );
+        return (
+          DateTime(cycle.start.year, cycle.start.month, cycle.start.day),
+          SalaryCycleService.addDays(cycle.end, 1),
+        );
+      case _PeriodFilter.thisMonth:
+        return (firstOfMonth(now), firstOfNextMonth(now));
+      case _PeriodFilter.lastMonth:
+        final last = DateTime(now.year, now.month - 1, 1);
+        return (firstOfMonth(last), firstOfNextMonth(last));
+      case _PeriodFilter.last7Days:
+        return (
+          SalaryCycleService.addDays(today0, -6),
+          DateTime(now.year, now.month, now.day + 1),
+        );
+      case _PeriodFilter.last30Days:
+        return (
+          SalaryCycleService.addDays(today0, -29),
+          DateTime(now.year, now.month, now.day + 1),
+        );
+      case _PeriodFilter.thisYear:
+        return (DateTime(now.year, 1, 1), DateTime(now.year + 1, 1, 1));
+      case _PeriodFilter.custom:
+        final a = f.from ?? firstOfMonth(now);
+        final b = f.to ?? now;
+        return (
+          DateTime(a.year, a.month, a.day),
+          SalaryCycleService.addDays(DateTime(b.year, b.month, b.day), 1),
+        );
+    }
+  }
 
-        DateTime firstDayOfMonth(DateTime d) => DateTime(d.year, d.month, 1);
-        DateTime firstDayOfNextMonth(DateTime d) =>
-            (d.month == 12) ? DateTime(d.year + 1, 1, 1) : DateTime(d.year, d.month + 1, 1);
+  List<_MoveItem> _apply(
+    List<_MoveItem> all,
+    _Filters f,
+    _MoveTypeFilter type,
+    String rawQuery,
+  ) {
+    final (start, endExclusive) = _range(f);
+    final query = CategoryGuesser.normalize(rawQuery);
 
-        final today0 = DateTime(now.year, now.month, now.day);
+    final out = all.where((m) {
+      if (type == _MoveTypeFilter.expense && m.isIncome) return false;
+      if (type == _MoveTypeFilter.income && !m.isIncome) return false;
+      if (f.category != 'Tutte' && m.category != f.category) return false;
 
-        switch (_period) {
-          case _PeriodFilter.cycle:
-            final st = widget.state.settings;
-            final cycle = SalaryCycleService.estimateCycle(
-              today: now,
-              paydayDay: st.paydayDay,
-              lastSalaryDateIso: st.lastSalaryDateIso,
-              useRealSalaryCycle: st.useRealSalaryCycle,
-            );
-            start = DateTime(cycle.start.year, cycle.start.month, cycle.start.day);
-            endExclusive = SalaryCycleService.addDays(cycle.end, 1);
-            break;
-          case _PeriodFilter.thisMonth:
-            start = firstDayOfMonth(now);
-            endExclusive = firstDayOfNextMonth(now);
-            break;
-          case _PeriodFilter.lastMonth:
-            final lastMonth = DateTime(now.year, now.month - 1, 1);
-            start = firstDayOfMonth(lastMonth);
-            endExclusive = firstDayOfNextMonth(lastMonth);
-            break;
-          case _PeriodFilter.last7Days:
-            start = SalaryCycleService.addDays(today0, -6);
-            endExclusive = DateTime(now.year, now.month, now.day + 1);
-            break;
-          case _PeriodFilter.last30Days:
-            start = SalaryCycleService.addDays(today0, -29);
-            endExclusive = DateTime(now.year, now.month, now.day + 1);
-            break;
-          case _PeriodFilter.thisYear:
-            start = DateTime(now.year, 1, 1);
-            endExclusive = DateTime(now.year + 1, 1, 1);
-            break;
-          case _PeriodFilter.custom:
-            final f = _from ?? firstDayOfMonth(now);
-            final t = _to ?? now;
-            start = DateTime(f.year, f.month, f.day);
-            endExclusive = SalaryCycleService.addDays(t, 1);
-            break;
-        }
+      if (query.isNotEmpty) {
+        final hay = CategoryGuesser.normalize('${m.note} ${m.category}');
+        if (!hay.contains(query)) return false;
+      }
 
-        // 4) Apply filters
-        final query = CategoryGuesser.normalize(_query);
-        final filtered = all.where((m) {
-          if (_type == _MoveTypeFilter.expense && m.isIncome) return false;
-          if (_type == _MoveTypeFilter.income && !m.isIncome) return false;
-          if (_category != 'Tutte' && m.category != _category) return false;
+      if (m.date.isBefore(start)) return false;
+      if (!m.date.isBefore(endExclusive)) return false;
+      return true;
+    }).toList();
 
-          if (query.isNotEmpty) {
-            final hay = CategoryGuesser.normalize('${m.note} ${m.category}');
-            if (!hay.contains(query)) return false;
-          }
+    switch (f.sort) {
+      case _Sort.recent:
+        out.sort((a, b) => b.date.compareTo(a.date));
+        break;
+      case _Sort.amountDesc:
+        out.sort((a, b) => b.amount.compareTo(a.amount));
+        break;
+      case _Sort.amountAsc:
+        out.sort((a, b) => a.amount.compareTo(b.amount));
+        break;
+    }
+    return out;
+  }
 
-          final d = m.date;
-          if (d.isBefore(start)) return false;
-          if (!d.isBefore(endExclusive)) return false;
-          return true;
-        }).toList();
+  // ----------------------------- azioni -----------------------------
 
-        // Totals
-        final spent = filtered.where((m) => !m.isIncome).fold<double>(0, (s, m) => s + m.amount);
-        final inc = filtered.where((m) => m.isIncome).fold<double>(0, (s, m) => s + m.amount);
-        final balance = inc - spent;
+  Future<void> _openEdit(_MoveItem m) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => add.AddMovementScreen(
+          state: widget.state,
+          onDone: () {},
+          editing: add.EditingMovement(
+            isIncome: m.isIncome,
+            id: m.id,
+            amount: m.amount,
+            category: m.category,
+            date: m.date,
+            note: m.note,
+            impact: m.impact,
+          ),
+        ),
+      ),
+    );
+  }
 
-        final periodLabel =
-            '${DateFormat('dd/MM/yyyy').format(start)} – ${DateFormat('dd/MM/yyyy').format(SalaryCycleService.addDays(endExclusive, -1))}';
+  Future<void> _deleteWithUndo(_MoveItem m) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final state = widget.state;
 
-        // 5) Group by day
-        final groups = <String, List<_MoveItem>>{};
-        for (final m in filtered) {
-          final key = DateFormat('yyyy-MM-dd').format(m.date);
-          groups.putIfAbsent(key, () => []).add(m);
-        }
-        final keys = groups.keys.toList()..sort((a, b) => b.compareTo(a));
+    if (m.isIncome) {
+      await state.deleteIncome(m.id);
+    } else {
+      await state.deleteExpense(m.id);
+    }
 
-        String dayLabel(String key) {
-          final d = DateTime.parse(key);
-          final today = DateTime(now.year, now.month, now.day);
-          final dd = DateTime(d.year, d.month, d.day);
-
-          if (dd == today) return 'Oggi';
-          if (dd == SalaryCycleService.addDays(today, -1)) return 'Ieri';
-          return DateFormat('EEEE dd/MM', 'it_IT').format(d);
-        }
-
-        Future<void> openEdit(_MoveItem m) async {
-          await Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => add.AddMovementScreen(
-                state: widget.state,
-                onDone: () {},
-                editing: add.EditingMovement(
-                  isIncome: m.isIncome,
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
+      SnackBar(
+        content: const Text('Movimento eliminato ✅'),
+        action: SnackBarAction(
+          label: 'ANNULLA',
+          onPressed: () async {
+            if (m.isIncome) {
+              await state.addIncome(
+                Income(
+                  id: m.id,
+                  amount: m.amount,
+                  category: m.category,
+                  date: m.date,
+                  note: m.note,
+                ),
+              );
+            } else {
+              await state.addExpense(
+                Expense(
                   id: m.id,
                   amount: m.amount,
                   category: m.category,
@@ -219,485 +345,922 @@ class _MovementsScreenState extends State<MovementsScreen> {
                   note: m.note,
                   impact: m.impact,
                 ),
-              ),
-            ),
-          );
-        }
-
-        Future<bool> confirmDelete(_MoveItem m) async {
-          return (await showDialog<bool>(
-                context: context,
-                builder: (_) => AlertDialog(
-                  title: const Text('Eliminare movimento?'),
-                  content: Text(
-                    '${m.isIncome ? "Entrata" : "Spesa"}: ${m.category}\n'
-                    'Importo: ${euro.format(m.amount)}',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: const Text('Annulla'),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: const Text('Elimina'),
-                    ),
-                  ],
-                ),
-              )) ??
-              false;
-        }
-
-        Future<void> deleteWithUndo(_MoveItem m) async {
-          if (m.isIncome) {
-            await widget.state.deleteIncome(m.id);
-          } else {
-            await widget.state.deleteExpense(m.id);
-          }
-
-          if (!context.mounted) return;
-
-          ScaffoldMessenger.of(context).clearSnackBars();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('Movimento eliminato ✅'),
-              action: SnackBarAction(
-                label: 'ANNULLA',
-                onPressed: () async {
-                  if (m.isIncome) {
-                    await widget.state.addIncome(
-                      Income(
-                        id: m.id,
-                        amount: m.amount,
-                        category: m.category,
-                        date: m.date,
-                        note: m.note,
-
-                      ),
-                    );
-                  } else {
-                    await widget.state.addExpense(
-                      Expense(
-                        id: m.id,
-                        amount: m.amount,
-                        category: m.category,
-                        date: m.date,
-                        note: m.note,
-                        impact: m.impact,
-                      ),
-                    );
-                  }
-                },
-              ),
-            ),
-          );
-        }
-
-        // ✅ UPGRADE UI: background + glass + pill
-        return Scaffold(
-          backgroundColor: Colors.transparent,
-          body: SafeArea(child: Stack(
-            children: [
-              const _BlueHeaderBackground(),
-              ListView(
-                padding: const EdgeInsets.fromLTRB(16, 18, 16, 90),
-                children: [
-                  // HEADER
-                  Row(
-                    children: [
-                      Text(
-                        'Movimenti',
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      const Spacer(),
-                      const CircleAvatar(
-                        radius: 18,
-                        backgroundColor: Colors.white,
-                        child: Icon(Icons.receipt_long, color: Color(0xFF1E40AF)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-
-                  // TOTALS glass (come home)
-                  _GlassCard(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _period == _PeriodFilter.cycle
-                                ? 'Ciclo attuale • $periodLabel'
-                                : periodLabel,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              color: Colors.black54,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                        children: [
-                          Expanded(
-                            child: _miniTotal(
-                              title: 'Entrate',
-                              value: euro.format(inc),
-                              icon: Icons.trending_up,
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFF34D399), Color(0xFF16A34A)],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _miniTotal(
-                              title: 'Spese',
-                              value: euro.format(spent),
-                              icon: Icons.trending_down,
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFFF97316), Color(0xFFEF4444)],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                          const SizedBox(height: 10),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Saldo del periodo',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Flexible(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerRight,
-                                  child: Text(
-                                    '${balance >= 0 ? '+' : '−'} ${euro.format(balance.abs())}',
-                                    maxLines: 1,
-                                    style: theme.textTheme.titleMedium?.copyWith(
-                                      fontWeight: FontWeight.w900,
-                                      color: balance >= 0
-                                          ? const Color(0xFF16A34A)
-                                          : const Color(0xFFDC2626),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  // FILTERS glass
-                  _GlassCard(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          TextField(
-                            controller: _searchCtrl,
-                            onChanged: (v) => setState(() => _query = v),
-                            textInputAction: TextInputAction.search,
-                            decoration: InputDecoration(
-                              hintText: 'Cerca nelle note e nelle categorie',
-                              isDense: true,
-                              prefixIcon: const Icon(Icons.search),
-                              suffixIcon: _query.isEmpty
-                                  ? null
-                                  : IconButton(
-                                      tooltip: 'Cancella',
-                                      icon: const Icon(Icons.close),
-                                      onPressed: () => setState(() {
-                                        _query = '';
-                                        _searchCtrl.clear();
-                                      }),
-                                    ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-
-                          // ✅ Pill selector (invece di SegmentedButton)
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              _pillChip(
-                                label: 'Tutti',
-                                selected: _type == _MoveTypeFilter.all,
-                                onTap: () => setState(() => _type = _MoveTypeFilter.all),
-                              ),
-                              _pillChip(
-                                label: 'Spese',
-                                selected: _type == _MoveTypeFilter.expense,
-                                onTap: () => setState(() => _type = _MoveTypeFilter.expense),
-                              ),
-                              _pillChip(
-                                label: 'Entrate',
-                                selected: _type == _MoveTypeFilter.income,
-                                onTap: () => setState(() => _type = _MoveTypeFilter.income),
-                              ),
-                              _pillChip(
-                                label: _filtersActive ? 'Filtri •' : 'Filtri',
-                                selected: _showFilters || _filtersActive,
-                                onTap: () => setState(() => _showFilters = !_showFilters),
-                              ),
-                            ],
-                          ),
-
-                          if (_showFilters) ...[
-                          const SizedBox(height: 12),
-
-                          Row(
-                            children: [
-                              Expanded(
-                                child: DropdownButtonFormField<String>(
-                                  key: ValueKey('cat_$_category'),
-                                  initialValue: _category,
-                                  items: catList
-                                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                                      .toList(),
-                                  onChanged: (v) => setState(() => _category = v ?? 'Tutte'),
-                                  decoration: const InputDecoration(
-                                    labelText: 'Categoria',
-                                    isDense: true,
-                                    border: OutlineInputBorder(),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: DropdownButtonFormField<_PeriodFilter>(
-                                  key: ValueKey('per_$_period'),
-                                  initialValue: _period,
-                                  items: const [
-                                    DropdownMenuItem(value: _PeriodFilter.cycle, child: Text('Ciclo attuale')),
-                                    DropdownMenuItem(value: _PeriodFilter.thisMonth, child: Text('Questo mese')),
-                                    DropdownMenuItem(value: _PeriodFilter.lastMonth, child: Text('Mese scorso')),
-                                    DropdownMenuItem(value: _PeriodFilter.last7Days, child: Text('Ultimi 7 giorni')),
-                                    DropdownMenuItem(value: _PeriodFilter.last30Days, child: Text('Ultimi 30 giorni')),
-                                    DropdownMenuItem(value: _PeriodFilter.thisYear, child: Text('Questo anno')),
-                                    DropdownMenuItem(value: _PeriodFilter.custom, child: Text('Personalizzato')),
-                                  ],
-                                  onChanged: (v) => setState(() => _period = v ?? _PeriodFilter.cycle),
-                                  decoration: const InputDecoration(
-                                    labelText: 'Periodo',
-                                    isDense: true,
-                                    border: OutlineInputBorder(),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          if (_period == _PeriodFilter.custom) ...[
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    onPressed: () async {
-                                      final picked = await showDatePicker(
-                                        context: context,
-                                        initialDate: _from ?? DateTime.now(),
-                                        firstDate: DateTime(DateTime.now().year - 2),
-                                        lastDate: DateTime(DateTime.now().year + 2),
-                                      );
-                                      if (picked != null) setState(() => _from = picked);
-                                    },
-                                    icon: const Icon(Icons.calendar_month),
-                                    label: Text(_from == null ? 'Da' : DateFormat('dd/MM/yyyy').format(_from!)),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    onPressed: () async {
-                                      final picked = await showDatePicker(
-                                        context: context,
-                                        initialDate: _to ?? DateTime.now(),
-                                        firstDate: DateTime(DateTime.now().year - 2),
-                                        lastDate: DateTime(DateTime.now().year + 2),
-                                      );
-                                      if (picked != null) setState(() => _to = picked);
-                                    },
-                                    icon: const Icon(Icons.calendar_month),
-                                    label: Text(_to == null ? 'A' : DateFormat('dd/MM/yyyy').format(_to!)),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: TextButton(
-                                onPressed: () => setState(() {
-                                  _from = null;
-                                  _to = null;
-                                }),
-                                child: const Text('Reset date'),
-                              ),
-                            ),
-                          ],
-
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton.icon(
-                              onPressed: _resetFilters,
-                              icon: const Icon(Icons.restart_alt),
-                              label: const Text('Azzera filtri'),
-                            ),
-                          ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  // LISTA
-                  if (filtered.isEmpty)
-                    _GlassCard(
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Text(
-                          _query.trim().isNotEmpty
-                              ? 'Nessun risultato per "${_query.trim()}".'
-                              : 'Nessun movimento nel periodo selezionato.',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ),
-                    )
-                  else
-                    for (final key in keys) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(6, 10, 6, 6),
-                        child: Text(
-                          dayLabel(key),
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w900,
-                            color: Colors.black87,
-                          ),
-                        ),
-                      ),
-                      _GlassCard(
-                        child: Column(
-                          children: [
-                            for (int i = 0; i < groups[key]!.length; i++) ...[
-                              _MovementRowPremium(
-                                item: groups[key]![i],
-                                euro: euro,
-                                onTap: () => openEdit(groups[key]![i]),
-                                onDelete: () async {
-                                  final m = groups[key]![i];
-                                  final ok = await confirmDelete(m);
-                                  if (!ok) return;
-                                  await deleteWithUndo(m);
-                                },
-                                confirmDismiss: () => confirmDelete(groups[key]![i]),
-                                onDismissed: () => deleteWithUndo(groups[key]![i]),
-                              ),
-                              if (i != groups[key]!.length - 1) const Divider(height: 1),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                ],
-              ),
-            ],
-          ),
+              );
+            }
+          },
         ),
+      ),
+    );
+  }
+
+  Future<void> _openFilters(List<_MoveItem> all) async {
+    final cats = <String>{};
+    for (final m in all) {
+      cats.add(m.category);
+    }
+    final catList = cats.toList()..sort();
+
+    final result = await showModalBottomSheet<_Filters>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _FilterSheet(
+        initial: _f,
+        categories: ['Tutte', ...catList],
+        countFor: (f) => _apply(all, f, _type, _query).length,
+      ),
+    );
+
+    if (result != null) setState(() => _f = result);
+  }
+
+  // ----------------------------- interfaccia -----------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.state,
+      builder: (context, _) {
+        final all = _allItems();
+
+        // categorie disponibili in base al tipo scelto
+        final cats = <String>{};
+        for (final m in all) {
+          if (_type == _MoveTypeFilter.expense && m.isIncome) continue;
+          if (_type == _MoveTypeFilter.income && !m.isIncome) continue;
+          cats.add(m.category);
+        }
+        final catList = cats.toList()..sort();
+        final chipCats = ['Tutte', ...catList];
+        if (_f.category != 'Tutte' && !cats.contains(_f.category)) {
+          _f = _f.copyWith(category: 'Tutte');
+        }
+
+        final filtered = _apply(all, _f, _type, _query);
+        final (start, endExclusive) = _range(_f);
+        final end = SalaryCycleService.addDays(endExclusive, -1);
+
+        double spent = 0;
+        double inc = 0;
+        for (final m in filtered) {
+          if (m.isIncome) {
+            inc += m.amount;
+          } else {
+            spent += m.amount;
+          }
+        }
+        final balance = inc - spent;
+
+        // statistiche
+        final today = DateTime.now();
+        final today0 = DateTime(today.year, today.month, today.day);
+        var lastDay = end.isAfter(today0) ? today0 : end;
+        if (lastDay.isBefore(start)) lastDay = start;
+        final days = (lastDay.difference(start).inDays + 1).clamp(1, 4000).toInt();
+        final avg = spent / days;
+
+        final byCat = <String, double>{};
+        for (final m in filtered) {
+          if (!m.isIncome) {
+            byCat[m.category] = (byCat[m.category] ?? 0) + m.amount;
+          }
+        }
+        String topCat = '—';
+        String topShare = 'nessuna spesa';
+        if (byCat.isNotEmpty && spent > 0) {
+          final top = byCat.entries.reduce((a, b) => a.value >= b.value ? a : b);
+          topCat = top.key;
+          topShare = '${(top.value / spent * 100).round()}% delle spese';
+        }
+        final nSpese = filtered.where((m) => !m.isIncome).length;
+        final nEntrate = filtered.length - nSpese;
+
+        final dFmt = DateFormat('d MMM', 'it_IT');
+        final rangeText = '${dFmt.format(start)} – ${dFmt.format(end)}';
+        final periodText = _f.period == _PeriodFilter.cycle
+            ? 'Ciclo attuale · $rangeText'
+            : '${_periodName(_f.period)} · $rangeText';
+
+        final topInset = MediaQuery.paddingOf(context).top;
+
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light,
+          child: Scaffold(
+            backgroundColor: _Ui.bg,
+            body: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                _Hero(
+                  topInset: topInset,
+                  periodText: periodText,
+                  balance: balance,
+                  income: inc,
+                  spent: spent,
+                  filterActive: _filtersActive,
+                  onFilters: () => _openFilters(all),
+                ),
+                Transform.translate(
+                  offset: const Offset(0, -36),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 110),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _SearchCard(
+                          controller: _searchCtrl,
+                          query: _query,
+                          type: _type,
+                          categories: chipCats,
+                          selectedCategory: _f.category,
+                          onQuery: (v) => setState(() => _query = v),
+                          onClear: () => setState(() {
+                            _query = '';
+                            _searchCtrl.clear();
+                          }),
+                          onType: (t) => setState(() => _type = t),
+                          onCategory: (c) =>
+                              setState(() => _f = _f.copyWith(category: c)),
+                        ),
+                        if (filtered.isNotEmpty) ...[
+                          const SizedBox(height: 16),
+                          _StatsRow(
+                            avg: avg,
+                            days: days,
+                            count: filtered.length,
+                            nSpese: nSpese,
+                            nEntrate: nEntrate,
+                            topCat: topCat,
+                            topShare: topShare,
+                          ),
+                        ],
+                        const SizedBox(height: 4),
+                        if (filtered.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 18),
+                            child: _EmptyState(
+                              hasAny: all.isNotEmpty,
+                              canReset: _anythingActive,
+                              onReset: _resetAll,
+                            ),
+                          )
+                        else
+                          ..._buildGroups(filtered),
+                        if (filtered.isNotEmpty)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 18),
+                            child: Center(
+                              child: Text(
+                                'Tocca per modificare · scorri a sinistra per eliminare',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: _Ui.faint,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         );
       },
     );
   }
 
-  // ✅ pill chip
-  Widget _pillChip({required String label, required bool selected, required VoidCallback onTap}) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: onTap,
+  List<Widget> _buildGroups(List<_MoveItem> filtered) {
+    final widgets = <Widget>[];
+
+    if (_f.sort != _Sort.recent) {
+      // ordinati per importo: un solo elenco, senza giorni
+      var net = 0.0;
+      for (final m in filtered) {
+        net += m.isIncome ? m.amount : -m.amount;
+      }
+      widgets.add(_DayGroup(
+        label: _f.sort == _Sort.amountDesc
+            ? 'Dal più alto al più basso'
+            : 'Dal più basso al più alto',
+        net: net,
+        items: filtered,
+        onTap: _openEdit,
+        onDelete: _deleteWithUndo,
+        showDate: true,
+      ));
+      return widgets;
+    }
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    final groups = <String, List<_MoveItem>>{};
+    for (final m in filtered) {
+      final key = DateFormat('yyyy-MM-dd').format(m.date);
+      groups.putIfAbsent(key, () => []).add(m);
+    }
+    final keys = groups.keys.toList()..sort((a, b) => b.compareTo(a));
+
+    String dayLabel(String key) {
+      final d = DateTime.parse(key);
+      final dd = DateTime(d.year, d.month, d.day);
+      if (dd == today) return 'Oggi';
+      if (dd == SalaryCycleService.addDays(today, -1)) return 'Ieri';
+      return _capitalize(DateFormat('EEEE d MMMM', 'it_IT').format(d));
+    }
+
+    for (final key in keys) {
+      final items = groups[key]!;
+      var net = 0.0;
+      for (final m in items) {
+        net += m.isIncome ? m.amount : -m.amount;
+      }
+      widgets.add(_DayGroup(
+        label: dayLabel(key),
+        net: net,
+        items: items,
+        onTap: _openEdit,
+        onDelete: _deleteWithUndo,
+        showDate: false,
+      ));
+    }
+    return widgets;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Testata
+// ---------------------------------------------------------------------------
+
+class _Hero extends StatelessWidget {
+  final double topInset;
+  final String periodText;
+  final double balance;
+  final double income;
+  final double spent;
+  final bool filterActive;
+  final VoidCallback onFilters;
+
+  const _Hero({
+    required this.topInset,
+    required this.periodText,
+    required this.balance,
+    required this.income,
+    required this.spent,
+    required this.filterActive,
+    required this.onFilters,
+  });
+
+  Widget _pill(IconData icon, Color bg, Color fg, String label, String value) {
+    return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(999),
-          gradient: selected
-              ? const LinearGradient(colors: [Color(0xFF1D4ED8), Color(0xFF7C3AED)])
-              : null,
-          color: selected ? null : Colors.white.withValues(alpha: 0.55),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.55)),
+          color: Colors.white.withValues(alpha: 0.13),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontWeight: FontWeight.w900,
-            color: selected ? Colors.white : Colors.black87,
+        child: Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(icon, size: 17, color: fg),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white.withValues(alpha: 0.7),
+                    ),
+                  ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '$value €',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        fontFeatures: _Ui.numberFeatures,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sign = balance >= 0 ? '+' : '−';
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(20, topInset + 12, 20, 62),
+      decoration: const BoxDecoration(
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(40)),
+        gradient: LinearGradient(
+          begin: Alignment(-0.4, -1),
+          end: Alignment(0.6, 1),
+          colors: [Color(0xFF0A1640), Color(0xFF12349F), Color(0xFF2F5BFF)],
+        ),
+      ),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            right: -120,
+            top: -110,
+            child: IgnorePointer(
+              child: Container(
+                width: 300,
+                height: 300,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [Color(0x886D5BF6), Color(0x006D5BF6)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Movimenti',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: onFilters,
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.22),
+                        ),
+                      ),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          const Icon(Icons.tune_rounded,
+                              color: Colors.white, size: 22),
+                          if (filterActive)
+                            Positioned(
+                              right: 9,
+                              top: 9,
+                              child: Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: _Ui.gold,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: const Color(0xFF1B3FB0),
+                                    width: 2,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              GestureDetector(
+                onTap: onFilters,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.20),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.calendar_month_rounded,
+                          size: 15, color: Colors.white),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          periodText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.keyboard_arrow_down_rounded,
+                          size: 18, color: Colors.white),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+              Center(
+                child: Text(
+                  'SALDO DEL PERIODO',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.6,
+                    color: Colors.white.withValues(alpha: 0.72),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        '$sign ${_money(balance.abs())}',
+                        style: const TextStyle(
+                          fontSize: 50,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -2,
+                          color: Colors.white,
+                          fontFeatures: _Ui.numberFeatures,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '€',
+                        style: TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  _pill(
+                    Icons.arrow_upward_rounded,
+                    const Color(0x4034D399),
+                    const Color(0xFF6EE7B7),
+                    'Entrate',
+                    _money(income),
+                  ),
+                  const SizedBox(width: 10),
+                  _pill(
+                    Icons.arrow_downward_rounded,
+                    const Color(0x47FB9278),
+                    const Color(0xFFFDBA9F),
+                    'Spese',
+                    _money(spent),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Ricerca, tipo e categorie
+// ---------------------------------------------------------------------------
+
+class _SearchCard extends StatelessWidget {
+  final TextEditingController controller;
+  final String query;
+  final _MoveTypeFilter type;
+  final List<String> categories;
+  final String selectedCategory;
+  final ValueChanged<String> onQuery;
+  final VoidCallback onClear;
+  final ValueChanged<_MoveTypeFilter> onType;
+  final ValueChanged<String> onCategory;
+
+  const _SearchCard({
+    required this.controller,
+    required this.query,
+    required this.type,
+    required this.categories,
+    required this.selectedCategory,
+    required this.onQuery,
+    required this.onClear,
+    required this.onType,
+    required this.onCategory,
+  });
+
+  Widget _seg(String label, _MoveTypeFilter t) {
+    final selected = type == t;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => onType(t),
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: selected ? _Ui.shadow(0.10) : const [],
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+              color: selected ? _Ui.navy : _Ui.mute,
+            ),
           ),
         ),
       ),
     );
   }
 
-  // ✅ mini totals
-  Widget _miniTotal({
-    required String title,
-    required String value,
-    required IconData icon,
-    required Gradient gradient,
-  }) {
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: gradient,
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(30),
+        boxShadow: _Ui.shadow(0.10),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(12),
+          TextField(
+            controller: controller,
+            onChanged: onQuery,
+            textInputAction: TextInputAction.search,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: _Ui.ink,
             ),
-            child: Icon(icon, color: Colors.white, size: 20),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: _Ui.bg,
+              isDense: false,
+              contentPadding: const EdgeInsets.symmetric(vertical: 16),
+              hintText: 'Cerca per nota o categoria',
+              hintStyle: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: _Ui.faint,
+              ),
+              prefixIcon:
+                  const Icon(Icons.search_rounded, color: _Ui.faint, size: 22),
+              suffixIcon: query.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.close_rounded,
+                          color: _Ui.mute, size: 20),
+                      onPressed: onClear,
+                    ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(20),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: _Ui.bg,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              children: [
+                _seg('Tutti', _MoveTypeFilter.all),
+                _seg('Spese', _MoveTypeFilter.expense),
+                _seg('Entrate', _MoveTypeFilter.income),
+              ],
+            ),
+          ),
+          if (categories.length > 1) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 38,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: categories.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (context, i) {
+                  final c = categories[i];
+                  final sel = c == selectedCategory;
+                  return GestureDetector(
+                    onTap: () => onCategory(c),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: sel ? _Ui.blue : _Ui.bg,
+                        borderRadius: BorderRadius.circular(999),
+                        boxShadow: sel
+                            ? [
+                                BoxShadow(
+                                  color: _Ui.blue.withValues(alpha: 0.30),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ]
+                            : const [],
+                      ),
+                      child: Text(
+                        c,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: sel ? FontWeight.w800 : FontWeight.w700,
+                          color: sel ? Colors.white : const Color(0xFF475569),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Riepilogo
+// ---------------------------------------------------------------------------
+
+class _StatsRow extends StatelessWidget {
+  final double avg;
+  final int days;
+  final int count;
+  final int nSpese;
+  final int nEntrate;
+  final String topCat;
+  final String topShare;
+
+  const _StatsRow({
+    required this.avg,
+    required this.days,
+    required this.count,
+    required this.nSpese,
+    required this.nEntrate,
+    required this.topCat,
+    required this.topShare,
+  });
+
+  Widget _tile({
+    required Color bg,
+    required Color fg,
+    required IconData icon,
+    required String label,
+    required String value,
+    required String sub,
+  }) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: _Ui.shadow(),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, size: 18, color: fg),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: _Ui.mute,
+              ),
+            ),
+            const SizedBox(height: 1),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                maxLines: 1,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                  color: _Ui.ink,
+                ),
+              ),
+            ),
+            const SizedBox(height: 1),
+            Text(
+              sub,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: _Ui.faint,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _tile(
+            bg: const Color(0xFFFFE9E3),
+            fg: const Color(0xFFF0512F),
+            icon: Icons.bar_chart_rounded,
+            label: 'Media al giorno',
+            value: '${_money(avg)} €',
+            sub: days == 1 ? 'su 1 giorno' : 'su $days giorni',
           ),
           const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          _tile(
+            bg: const Color(0xFFE6EDFF),
+            fg: _Ui.blue,
+            icon: Icons.swap_vert_rounded,
+            label: 'Movimenti',
+            value: '$count',
+            sub: '$nSpese spese · $nEntrate entrate',
+          ),
+          const SizedBox(width: 10),
+          _tile(
+            bg: const Color(0xFFDDF6E8),
+            fg: _Ui.green,
+            icon: Icons.sell_rounded,
+            label: 'Categoria top',
+            value: topCat,
+            sub: topShare,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Giorni e righe
+// ---------------------------------------------------------------------------
+
+class _DayGroup extends StatelessWidget {
+  final String label;
+  final double net;
+  final List<_MoveItem> items;
+  final ValueChanged<_MoveItem> onTap;
+  final ValueChanged<_MoveItem> onDelete;
+  final bool showDate;
+
+  const _DayGroup({
+    required this.label,
+    required this.net,
+    required this.items,
+    required this.onTap,
+    required this.onDelete,
+    required this.showDate,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final sign = net >= 0 ? '+' : '−';
+    final netColor = net > 0 ? _Ui.green : _Ui.mute;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
               children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: _Ui.ink,
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 2),
                 Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16),
+                  '$sign ${_money(net.abs())} €',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: netColor,
+                    fontFeatures: _Ui.numberFeatures,
+                  ),
                 ),
               ],
+            ),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(26),
+              boxShadow: _Ui.shadow(),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(26),
+              child: Material(
+                color: Colors.white,
+                child: Column(
+                  children: [
+                    for (var i = 0; i < items.length; i++) ...[
+                      _MovementRow(
+                        key: ValueKey(items[i].id),
+                        item: items[i],
+                        showDate: showDate,
+                        onTap: () => onTap(items[i]),
+                        onDelete: () => onDelete(items[i]),
+                      ),
+                      if (i != items.length - 1)
+                        const Divider(
+                          height: 1,
+                          indent: 72,
+                          endIndent: 14,
+                          color: _Ui.line,
+                        ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
         ],
@@ -706,104 +1269,504 @@ class _MovementsScreenState extends State<MovementsScreen> {
   }
 }
 
-/// ✅ Row premium (badge importo + icona pulita)
-class _MovementRowPremium extends StatelessWidget {
+class _MovementRow extends StatelessWidget {
   final _MoveItem item;
-  final NumberFormat euro;
+  final bool showDate;
   final VoidCallback onTap;
-
-  final Future<bool> Function() confirmDismiss;
-  final VoidCallback onDismissed;
   final VoidCallback onDelete;
 
-  const _MovementRowPremium({
+  const _MovementRow({
+    super.key,
     required this.item,
-    required this.euro,
+    required this.showDate,
     required this.onTap,
-    required this.confirmDismiss,
-    required this.onDismissed,
     required this.onDelete,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     final style = _CategoryStyle.from(item.category, isIncome: item.isIncome);
+    final note = item.note.trim();
+    final title = note.isEmpty ? item.category : note;
+
+    final parts = <String>[];
+    if (note.isNotEmpty) parts.add(item.category);
+    if (!item.isIncome) parts.add(_impactLabel(item.impact));
+    if (showDate) parts.add(DateFormat('d MMM', 'it_IT').format(item.date));
+    final subtitle = parts.isEmpty ? 'Entrata' : parts.join(' · ');
+
     final sign = item.isIncome ? '+' : '−';
-    final amountColor = item.isIncome ? Colors.green : Colors.red;
-
-    String impactLabel(ExpenseImpact i) {
-      switch (i) {
-        case ExpenseImpact.daily:
-          return 'Giornaliera';
-        case ExpenseImpact.weekly:
-          return 'Settimanale';
-        case ExpenseImpact.cycle:
-          return 'Straordinaria';
-      }
-    }
-
-    final subtitleParts = <String>[];
-    subtitleParts.add(DateFormat('HH:mm').format(item.date));
-    subtitleParts.add(item.isIncome ? 'Entrata' : impactLabel(item.impact));
-    if (item.note.trim().isNotEmpty) subtitleParts.add(item.note.trim());
+    final amountColor = item.isIncome ? _Ui.green : _Ui.ink;
 
     return Dismissible(
-      key: ValueKey('${item.isIncome ? "i" : "e"}_${item.id}'),
+      key: ValueKey('dis_${item.id}'),
       direction: DismissDirection.endToStart,
-      confirmDismiss: (_) => confirmDismiss(),
-      onDismissed: (_) => onDismissed(),
+      onDismissed: (_) => onDelete(),
       background: Container(
+        color: _Ui.red,
         alignment: Alignment.centerRight,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: const BoxDecoration(
-          color: Color(0xFFEF4444),
-        ),
-        child: const Icon(Icons.delete, color: Colors.white),
-      ),
-      child: ListTile(
-        onTap: onTap,
-        leading: CircleAvatar(
-          backgroundColor: style.color.withValues(alpha: .12),
-          child: Icon(style.icon, color: style.color),
-        ),
-        title: Text(
-          item.category,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w900),
-        ),
-        subtitle: Text(
-          subtitleParts.join(' • '),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: Row(
+        padding: const EdgeInsets.only(right: 24),
+        child: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(999),
-                color: amountColor.withValues(alpha: 0.10),
-                border: Border.all(color: amountColor.withValues(alpha: 0.22)),
+            Icon(Icons.delete_outline_rounded, color: Colors.white, size: 22),
+            SizedBox(width: 8),
+            Text(
+              'Elimina',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
               ),
-              child: Text(
-                '$sign ${euro.format(item.amount)}',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w900,
-                  color: amountColor,
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            IconButton(
-              tooltip: 'Elimina',
-              onPressed: onDelete,
-              icon: const Icon(Icons.delete_outline),
             ),
           ],
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: style.color.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Icon(style.icon, color: style.color, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.2,
+                        color: _Ui.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: _Ui.mute,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '$sign ${_money(item.amount)} €',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: amountColor,
+                      fontFeatures: _Ui.numberFeatures,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    DateFormat('HH:mm').format(item.date),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: _Ui.faint,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  final bool hasAny;
+  final bool canReset;
+  final VoidCallback onReset;
+
+  const _EmptyState({
+    required this.hasAny,
+    required this.canReset,
+    required this.onReset,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(30),
+        boxShadow: _Ui.shadow(),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE6EDFF),
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: Icon(
+              hasAny ? Icons.search_off_rounded : Icons.receipt_long_rounded,
+              size: 34,
+              color: _Ui.blue,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            hasAny ? 'Nessun movimento trovato' : 'Ancora nessun movimento',
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: _Ui.ink,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            hasAny
+                ? 'Prova a cambiare periodo o categoria,\noppure azzera i filtri.'
+                : 'Quando aggiungerai spese ed entrate\ncompariranno qui.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              height: 1.4,
+              color: _Ui.mute,
+            ),
+          ),
+          if (hasAny && canReset) ...[
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: onReset,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _Ui.blue,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                shape: const StadiumBorder(),
+              ),
+              child: const Text(
+                'Azzera i filtri',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Foglio dei filtri
+// ---------------------------------------------------------------------------
+
+class _FilterSheet extends StatefulWidget {
+  final _Filters initial;
+  final List<String> categories;
+  final int Function(_Filters) countFor;
+
+  const _FilterSheet({
+    required this.initial,
+    required this.categories,
+    required this.countFor,
+  });
+
+  @override
+  State<_FilterSheet> createState() => _FilterSheetState();
+}
+
+class _FilterSheetState extends State<_FilterSheet> {
+  late _Filters _f = widget.initial;
+
+  Widget _label(String t) => Padding(
+        padding: const EdgeInsets.only(top: 20, bottom: 10),
+        child: Text(
+          t.toUpperCase(),
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.4,
+            color: _Ui.mute,
+          ),
+        ),
+      );
+
+  Widget _chip(String label, bool selected, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? _Ui.blue : _Ui.bg,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+            color: selected ? Colors.white : const Color(0xFF475569),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sortSeg(String label, _Sort s) {
+    final selected = _f.sort == s;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() => _f = _f.copyWith(sort: s)),
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: selected ? _Ui.shadow(0.10) : const [],
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                color: selected ? _Ui.navy : _Ui.mute,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickDate({required bool from}) async {
+    final now = DateTime.now();
+    final current = from ? _f.from : _f.to;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current ?? now,
+      firstDate: DateTime(now.year - 3),
+      lastDate: DateTime(now.year + 2),
+    );
+    if (picked == null) return;
+    setState(() {
+      _f = from ? _f.copyWith(from: picked) : _f.copyWith(to: picked);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = widget.countFor(_f);
+    final maxH = MediaQuery.sizeOf(context).height * 0.92;
+    final dFmt = DateFormat('dd/MM/yyyy');
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxH),
+      child: Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(36)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 12),
+              Container(
+                width: 44,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD5DCEB),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Filtri',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
+                          color: _Ui.ink,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _f = _Filters.initial),
+                      child: const Text(
+                        'Azzera',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: _Ui.blue,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _label('Periodo'),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final p in _PeriodFilter.values)
+                            _chip(
+                              p == _PeriodFilter.custom
+                                  ? 'Personalizzato…'
+                                  : _periodName(p),
+                              _f.period == p,
+                              () => setState(() => _f = _f.copyWith(period: p)),
+                            ),
+                        ],
+                      ),
+                      if (_f.period == _PeriodFilter.custom) ...[
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => _pickDate(from: true),
+                                icon: const Icon(Icons.calendar_month_rounded,
+                                    size: 18),
+                                label: Text(_f.from == null
+                                    ? 'Da'
+                                    : dFmt.format(_f.from!)),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => _pickDate(from: false),
+                                icon: const Icon(Icons.calendar_month_rounded,
+                                    size: 18),
+                                label: Text(
+                                    _f.to == null ? 'A' : dFmt.format(_f.to!)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      _label('Categoria'),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final c in widget.categories)
+                            _chip(
+                              c,
+                              _f.category == c,
+                              () => setState(
+                                  () => _f = _f.copyWith(category: c)),
+                            ),
+                        ],
+                      ),
+                      _label('Ordina per'),
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: _Ui.bg,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          children: [
+                            _sortSeg('Più recenti', _Sort.recent),
+                            _sortSeg('Importo ↓', _Sort.amountDesc),
+                            _sortSeg('Importo ↑', _Sort.amountAsc),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF2F5BFF), Color(0xFF12349F)],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        blurRadius: 30,
+                        offset: const Offset(0, 16),
+                        color: _Ui.blue.withValues(alpha: 0.40),
+                      ),
+                    ],
+                  ),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 58,
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.of(context).pop(_f),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.transparent,
+                        shadowColor: Colors.transparent,
+                        elevation: 0,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: Text(
+                        count == 1
+                            ? 'Mostra 1 movimento'
+                            : 'Mostra $count movimenti',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -932,83 +1895,5 @@ class _CategoryStyle {
       default:
         return const _CategoryStyle(Icons.category_outlined, Colors.grey);
     }
-  }
-}
-
-/* -------------------- BACKGROUND + GLASS (same as home/settings) -------------------- */
-
-class _BlueHeaderBackground extends StatelessWidget {
-  const _BlueHeaderBackground();
-
-  @override
-  Widget build(BuildContext context) {
-    return Positioned.fill(
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFF1D4ED8),
-              Color(0xFF2563EB),
-              Color(0xFFF4F6FA),
-              Color(0xFFF4F6FA),
-            ],
-            stops: [0.0, 0.34, 0.34, 1.0],
-          ),
-        ),
-        child: CustomPaint(painter: _WavesPainter()),
-      ),
-    );
-  }
-}
-
-class _WavesPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = Paint()..color = Colors.white.withValues(alpha: 0.10);
-    final path = Path()
-      ..moveTo(0, size.height * 0.16)
-      ..quadraticBezierTo(size.width * 0.28, size.height * 0.10, size.width * 0.55, size.height * 0.18)
-      ..quadraticBezierTo(size.width * 0.82, size.height * 0.26, size.width, size.height * 0.20)
-      ..lineTo(size.width, 0)
-      ..lineTo(0, 0)
-      ..close();
-    canvas.drawPath(path, p);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _GlassCard extends StatelessWidget {
-  final Widget child;
-  final double radius;
-
-  const _GlassCard({required this.child, this.radius = 20});
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.85),
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.55)),
-            boxShadow: [
-              BoxShadow(
-                blurRadius: 22,
-                offset: const Offset(0, 14),
-                color: Colors.black.withValues(alpha: 0.10),
-              ),
-            ],
-          ),
-          child: child,
-        ),
-      ),
-    );
   }
 }
