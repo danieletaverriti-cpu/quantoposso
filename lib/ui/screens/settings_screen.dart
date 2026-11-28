@@ -530,14 +530,14 @@ _GlassCard(
 const SizedBox(height: 18),
 
 Text(
-  'Ciclo stipendio',
+  'Il tuo mese',
   style: theme.textTheme.titleSmall?.copyWith(
     fontWeight: FontWeight.w900,
   ),
 ),
 const SizedBox(height: 6),
 Text(
-  'Usato per stimare il ciclo del budget. Puoi cambiarlo se cambia lavoro o data accredito.',
+  'Il tuo mese va da stipendio a stipendio. Il giorno di paga serve a stimare quando inizia e finisce: puoi cambiarlo se cambia lavoro o data di accredito.',
   style: theme.textTheme.bodySmall?.copyWith(
     color: theme.colorScheme.onSurfaceVariant,
     height: 1.3,

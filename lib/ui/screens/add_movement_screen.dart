@@ -340,7 +340,7 @@ class _AddMovementScreenState extends State<AddMovementScreen> {
   note: _noteCtrl.text.trim(),
 );
 await widget.state.addIncome(i);
-// Il ciclo reale si aggiorna da solo: vedi AppState._syncSalaryCycle
+// Il mese reale si aggiorna da solo: vedi AppState._syncSalaryCycle
     }
 
     if (!mounted) return;
@@ -732,7 +732,7 @@ await widget.state.addIncome(i);
         case ExpenseImpact.weekly:
           return 'Distribuita sui giorni della settimana';
         case ExpenseImpact.cycle:
-          return 'Distribuita su tutto il ciclo (spesa straordinaria)';
+          return 'Distribuita su tutto il mese (spesa straordinaria)';
       }
     }
 

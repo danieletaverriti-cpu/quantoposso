@@ -518,7 +518,9 @@ _drawerTile(
         ),
 
         // bottone centrale premium
-        GestureDetector(
+        Transform.translate(
+          offset: const Offset(0, -14),
+          child: GestureDetector(
           onTap: () => _go(2),
           child: Container(
             width: 58,
@@ -542,6 +544,7 @@ _drawerTile(
               size: 30,
             ),
           ),
+        ),
         ),
 
         _bottomItem(
