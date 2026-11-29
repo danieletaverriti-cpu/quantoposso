@@ -409,7 +409,26 @@ class _MovementsScreenState extends State<MovementsScreen> {
             spent += m.amount;
           }
         }
-        final balance = inc - spent;
+
+        // Con il ciclo attuale e nessun filtro, il numero in alto e' quello che
+        // ti resta davvero: entrate - risparmio - spese fisse - spese
+        // (come in Home e in Statistiche). Con altri periodi o filtri resta il
+        // saldo semplice: entrate - spese.
+        final isBudgetView = _f.period == _PeriodFilter.cycle &&
+            _f.category == 'Tutte' &&
+            _type == _MoveTypeFilter.all &&
+            _query.isEmpty;
+        final saving = widget.state.settings.monthlySaving.toDouble();
+        final fixedTotal =
+            widget.state.fixed.fold<double>(0.0, (sum, f) => sum + f.amount);
+        final balance =
+            isBudgetView ? inc - saving - fixedTotal - spent : inc - spent;
+        final noteParts = <String>[];
+        if (saving > 0) noteParts.add('risparmio ${_money(saving)} €');
+        if (fixedTotal > 0) noteParts.add('spese fisse ${_money(fixedTotal)} €');
+        final heroNote = (isBudgetView && noteParts.isNotEmpty)
+            ? 'Dopo ${noteParts.join(' e ')}'
+            : null;
 
         // statistiche
         final today = DateTime.now();
@@ -453,6 +472,8 @@ class _MovementsScreenState extends State<MovementsScreen> {
                 _Hero(
                   topInset: topInset,
                   periodText: periodText,
+                  title: isBudgetView ? 'RIMANENTE DEL PERIODO' : 'SALDO DEL PERIODO',
+                  note: heroNote,
                   balance: balance,
                   income: inc,
                   spent: spent,
@@ -598,6 +619,8 @@ class _MovementsScreenState extends State<MovementsScreen> {
 class _Hero extends StatelessWidget {
   final double topInset;
   final String periodText;
+  final String title;
+  final String? note;
   final double balance;
   final double income;
   final double spent;
@@ -607,6 +630,8 @@ class _Hero extends StatelessWidget {
   const _Hero({
     required this.topInset,
     required this.periodText,
+    required this.title,
+    required this.note,
     required this.balance,
     required this.income,
     required this.spent,
@@ -802,7 +827,7 @@ class _Hero extends StatelessWidget {
               const SizedBox(height: 22),
               Center(
                 child: Text(
-                  'SALDO DEL PERIODO',
+                  title,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -843,6 +868,20 @@ class _Hero extends StatelessWidget {
                   ),
                 ),
               ),
+              if (note != null) ...[
+                const SizedBox(height: 6),
+                Center(
+                  child: Text(
+                    note!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white.withValues(alpha: 0.75),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
               Row(
                 children: [
