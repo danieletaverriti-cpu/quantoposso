@@ -23,6 +23,9 @@ class AiService {
 
   // Codice condiviso con il server: tiene lontani i curiosi, non e un segreto
   // forte. La protezione vera sono i limiti sul server e su Anthropic.
+  static const String _importEndpoint =
+      'https://quantoposso-ai.daniele-taverriti.workers.dev/import';
+
   static const String _appKey = '8b5af2bfa4a63db4133d4d2a03d5447e';
 
   static const Duration _timeout = Duration(seconds: 6);
@@ -148,4 +151,86 @@ class AiService {
       client.close(force: true);
     }
   }
+
+  /// Classifica in un colpo solo le descrizioni di un estratto conto che le
+  /// regole locali non hanno riconosciuto. Le descrizioni devono essere gia'
+  /// ripulite (vedi ImportRedactor). Massimo 50 voci per chiamata.
+  /// Restituisce null se manca il consenso, la rete o il server risponde male.
+  Future<Map<int, ImportAiResult>?> categorizeBatch(
+    List<ImportAiItem> items,
+  ) async {
+    if (items.isEmpty) return <int, ImportAiResult>{};
+    if (await consentDecision() != true) return null;
+
+    final client = HttpClient()..connectionTimeout = _timeout;
+
+    try {
+      final installId = await _getInstallId();
+      const timeout = Duration(seconds: 40);
+
+      final req =
+          await client.postUrl(Uri.parse(_importEndpoint)).timeout(_timeout);
+      req.headers.contentType = ContentType.json;
+      req.headers.set('X-QP-Key', _appKey);
+      req.headers.set('X-QP-Install', installId);
+      req.add(utf8.encode(jsonEncode({
+        'items': [
+          for (final it in items)
+            {'i': it.id, 'note': it.note, 'amount': it.amount},
+        ],
+      })));
+
+      final res = await req.close().timeout(timeout);
+      final body = await res.transform(utf8.decoder).join().timeout(timeout);
+      if (res.statusCode != 200) return null;
+
+      final data = jsonDecode(body);
+      if (data is! Map || data['results'] is! List) return null;
+
+      final out = <int, ImportAiResult>{};
+      for (final r in data['results'] as List) {
+        if (r is! Map) continue;
+        final id = r['i'];
+        final category = r['category'];
+        final impact = _impactFrom(r['impact']);
+        if (id is! int || category is! String || impact == null) continue;
+        out[id] = ImportAiResult(
+          category: category,
+          impact: impact,
+          isSavings: r['kind'] == 'savings',
+        );
+      }
+      return out;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+}
+
+class ImportAiItem {
+  final int id;
+  final String note;
+  final double amount;
+
+  const ImportAiItem({
+    required this.id,
+    required this.note,
+    required this.amount,
+  });
+}
+
+class ImportAiResult {
+  final String category;
+  final ExpenseImpact impact;
+
+  /// true = l'AI pensa sia uno spostamento sui propri risparmi, non una spesa.
+  final bool isSavings;
+
+  const ImportAiResult({
+    required this.category,
+    required this.impact,
+    this.isSavings = false,
+  });
 }

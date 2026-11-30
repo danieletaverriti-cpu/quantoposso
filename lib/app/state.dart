@@ -242,6 +242,43 @@ Future<void> importBackup(Map<String, dynamic> data) async {
     return SalaryCycleService.addDays(cycle.end, 1);
   }
 
+  /// Primo giorno del ciclo in corso.
+  DateTime get currentCycleStart {
+    final cycle = SalaryCycleService.estimateCycle(
+      today: DateTime.now(),
+      paydayDay: settings.paydayDay,
+      lastSalaryDateIso: settings.lastSalaryDateIso,
+      useRealSalaryCycle: settings.useRealSalaryCycle,
+    );
+    return DateTime(cycle.start.year, cycle.start.month, cycle.start.day);
+  }
+
+  /// Import di molti movimenti in una volta (da estratto conto): un solo
+  /// salvataggio, un solo ricalcolo delle notifiche, un solo backup.
+  Future<void> importMovements({
+    required List<Expense> newExpenses,
+    required List<Income> newIncomes,
+  }) async {
+    for (final e in newExpenses) {
+      await repo.upsertExpense(e);
+    }
+    for (final i in newIncomes) {
+      await repo.upsertIncome(i);
+    }
+
+    expenses = repo.getExpenses();
+    incomes = repo.getIncomes();
+
+    await _syncSalaryCycle();
+    await _rescheduleNotificationsSafe();
+
+    if (isProActive) {
+      await BackupService.instance.autoBackup(this);
+    }
+
+    notifyListeners();
+  }
+
   /// Totale delle uscite programmate non ancora pagate che cadono prima di
   /// [endExclusive] (quelle scadute e non confermate comprese).
   double plannedReservedUntil(DateTime endExclusive) {

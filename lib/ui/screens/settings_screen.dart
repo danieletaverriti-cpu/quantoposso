@@ -15,6 +15,7 @@ import 'package:quantoposso/services/ai_service.dart';
 import 'package:quantoposso/services/salary_cycle.dart';
 import 'package:quantoposso/ui/screens/pro_screen.dart';
 import 'package:quantoposso/ui/screens/export_screen.dart';
+import 'package:quantoposso/ui/screens/import_screen.dart';
 import 'package:quantoposso/services/backup_service.dart';
 import 'package:quantoposso/ui/screens/security/app_pin_setup_screen.dart';
 
@@ -275,6 +276,14 @@ Future<void> _clearAvatar() async {
     ),
   );
 }
+void _openImport() {
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => ImportScreen(state: widget.state),
+    ),
+  );
+}
+
 void _openTools() {
   if (!widget.state.isProActive) {
     Navigator.of(context).push(
@@ -1273,23 +1282,45 @@ void _showAppInfo() {
   Widget _buildToolsCard(bool isPro) {
     return _Card(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: _SettingsRow(
-        icon: Icons.ios_share_rounded,
-        bg: const Color(0xFFE6EDFF),
-        fg: _Ui.blue,
-        title: 'Esporta e backup',
-        subtitle: 'Esporta i dati, crea e ripristina un backup',
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!isPro) ...[
-              const _ProBadge(),
-              const SizedBox(width: 8),
-            ],
-            const Icon(Icons.chevron_right_rounded, color: _Ui.faint),
-          ],
-        ),
-        onTap: _openTools,
+      child: Column(
+        children: [
+          _SettingsRow(
+            icon: Icons.table_view_rounded,
+            bg: const Color(0xFFDDF6E8),
+            fg: _Ui.green,
+            title: 'Importa movimenti',
+            subtitle: isPro
+                ? 'Da Excel o CSV, con categorie automatiche'
+                : 'Da Excel o CSV · 2 import gratis al mese',
+            trailing: const Icon(Icons.chevron_right_rounded, color: _Ui.faint),
+            onTap: _openImport,
+          ),
+          const Divider(
+            height: 1,
+            thickness: 1,
+            indent: 74,
+            endIndent: 18,
+            color: _Ui.line,
+          ),
+          _SettingsRow(
+            icon: Icons.ios_share_rounded,
+            bg: const Color(0xFFE6EDFF),
+            fg: _Ui.blue,
+            title: 'Esporta e backup',
+            subtitle: 'Esporta i dati, crea e ripristina un backup',
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!isPro) ...[
+                  const _ProBadge(),
+                  const SizedBox(width: 8),
+                ],
+                const Icon(Icons.chevron_right_rounded, color: _Ui.faint),
+              ],
+            ),
+            onTap: _openTools,
+          ),
+        ],
       ),
     );
   }
@@ -2628,6 +2659,28 @@ Widget _backupInfoCard(ThemeData theme) {
                                     ),
                                   );
                                 }
+                              },
+                            ),
+
+                            const Divider(height: 1),
+
+                            _ToolTile(
+                              icon: Icons.table_view_rounded,
+                              gradient: const LinearGradient(
+                                colors: [
+                                  Color(0xFF14B8A6),
+                                  Color(0xFF0D9488),
+                                ],
+                              ),
+                              title: 'Importa movimenti',
+                              subtitle: 'Da Excel o CSV, con categorie automatiche',
+                              badge: 'Excel',
+                              onTap: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => ImportScreen(state: widget.state),
+                                  ),
+                                );
                               },
                             ),
                           ],
