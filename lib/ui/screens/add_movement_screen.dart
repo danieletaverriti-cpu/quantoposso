@@ -161,6 +161,71 @@ class _AddMovementScreenState extends State<AddMovementScreen> {
     return double.tryParse(cleaned);
   }
 
+  /// Data dopo oggi: la spesa si programma invece di registrarla.
+  bool get _isFutureDate {
+    final n = DateTime.now();
+    return DateTime(_date.year, _date.month, _date.day)
+        .isAfter(DateTime(n.year, n.month, n.day));
+  }
+
+  Widget _plannedBox() {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _amountCtrl,
+      builder: (context, value, child) {
+        final amount = _parseAmount(_amountCtrl.text) ?? 0;
+        final st = widget.state;
+        final d = DateTime(_date.year, _date.month, _date.day);
+        final inCycle = d.isBefore(st.currentCycleEndExclusive);
+        final days = st.budget.remainingDaysInMonth;
+        final euro = NumberFormat.currency(locale: 'it_IT', symbol: '€');
+
+        String text;
+        if (!inCycle) {
+          text = 'Cade dopo il ciclo in corso: entrerà nel budget dal nuovo '
+              'stipendio.';
+        } else if (amount <= 0 || days <= 0) {
+          text = 'Sarà riservata dal budget da subito, così ogni giorno sai '
+              'già quanto puoi spendere davvero.';
+        } else {
+          text = 'Riservata dal budget da subito: circa '
+              '${euro.format(amount / days)} al giorno in meno fino a fine '
+              'ciclo.';
+        }
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFFEEEBFF),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.event_available_rounded,
+                color: Color(0xFF6D5BF6),
+                size: 22,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  text,
+                  style: const TextStyle(
+                    color: _ink,
+                    fontSize: 13.5,
+                    height: 1.35,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -305,6 +370,29 @@ class _AddMovementScreenState extends State<AddMovementScreen> {
     }
 
     final ed = widget.editing;
+
+    // Spesa con data futura: si programma, il budget la riserva da subito.
+    if (ed == null && (_forcedMode ?? _mode) == 0 && _isFutureDate) {
+      final note = _noteCtrl.text.trim();
+      await widget.state.addPlanned(
+        PlannedExpense(
+          id: 'p_${DateTime.now().millisecondsSinceEpoch}',
+          title: note.isEmpty ? _expenseCategory : note,
+          amount: amount,
+          date: DateTime(_date.year, _date.month, _date.day),
+          category: _expenseCategory,
+        ),
+      );
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Uscita programmata ✅')),
+      );
+      _resetForm();
+      widget.onDone();
+      return;
+    }
 
     // Se stiamo modificando: elimina prima il vecchio
     if (ed != null) {
@@ -887,6 +975,7 @@ await widget.state.addIncome(i);
         _date.month == now.month &&
         _date.day == now.day;
     final dateChip = isToday ? 'Oggi' : DateFormat('dd/MM').format(_date);
+    final planning = isExpense && !editing && _isFutureDate;
 
     // Riga di stato sotto la nota (solo spese nuove).
     String? aiStatus;
@@ -1354,6 +1443,24 @@ await widget.state.addIncome(i);
                             onTap: _pickDate,
                           ),
 
+                          if (isExpense && !editing && !planning)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 8, left: 6),
+                              child: Text(
+                                'Hai già una spesa prevista? Scegli una data futura e la programmi.',
+                                style: TextStyle(
+                                  color: _mute,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+
+                          if (planning) ...[
+                            const SizedBox(height: 14),
+                            _plannedBox(),
+                          ],
+
                           const SizedBox(height: 18),
 
                           // Salva
@@ -1385,8 +1492,10 @@ await widget.state.addIncome(i);
                                   elevation: 0,
                                   shape: const StadiumBorder(),
                                 ),
-                                icon: const Icon(
-                                  Icons.check_rounded,
+                                icon: Icon(
+                                  planning
+                                      ? Icons.event_available_rounded
+                                      : Icons.check_rounded,
                                   color: Colors.white,
                                   size: 22,
                                 ),
@@ -1394,7 +1503,9 @@ await widget.state.addIncome(i);
                                   editing
                                       ? 'Salva modifiche'
                                       : (isExpense
-                                          ? 'Salva spesa'
+                                          ? (planning
+                                              ? 'Programma spesa'
+                                              : 'Salva spesa')
                                           : 'Salva entrata'),
                                   style: const TextStyle(
                                     color: Colors.white,

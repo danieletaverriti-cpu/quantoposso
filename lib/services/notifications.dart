@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import '../data/models.dart';
+
 class NotificationsService {
   NotificationsService._();
   static final NotificationsService instance = NotificationsService._();
@@ -15,6 +17,16 @@ class NotificationsService {
   static const int _dailyId = 1001; // legacy
   static const int _testId = 9999;
   static const int _debugId = 8888;
+
+  // Fine ciclo: avviso 3 giorni prima e 1 giorno prima.
+  static const int _cycleEndBase = 3000; // 3000, 3001
+  static const List<int> _cycleEndOffsets = [3, 1];
+  static const int _cycleClosedId = 3010;
+
+  // Uscite programmate: per ognuna (max 10) un avviso la sera prima e uno
+  // la mattina del giorno. ID da 4000 a 4019.
+  static const int _plannedBase = 4000;
+  static const int _plannedMax = 10;
 
   // Le notifiche con un numero dentro (budget di oggi) non si ripetono ogni
   // giorno con lo stesso testo: se ne programmano una per ciascuno dei
@@ -32,6 +44,8 @@ class NotificationsService {
   static const String _dailyChannelId = 'daily_reminder'; // legacy
   static const String _testChannelId = 'test_channel';
   static const String _debugChannelId = 'debug_schedule';
+  static const String _cycleChannelId = 'cycle_end';
+  static const String _plannedChannelId = 'planned_expense';
 
   // -------------------- PAYLOADS --------------------
   static const String payloadOpenAddExpense = 'open_add_expense';
@@ -174,6 +188,27 @@ class NotificationsService {
         ),
       );
 
+  NotificationDetails _cycleDetails() => const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _cycleChannelId,
+          'Fine ciclo',
+          channelDescription:
+              'Incoraggiamento e avvisi negli ultimi giorni del ciclo',
+          importance: Importance.defaultImportance,
+          priority: Priority.defaultPriority,
+        ),
+      );
+
+  NotificationDetails _plannedDetails() => const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _plannedChannelId,
+          'Uscite programmate',
+          channelDescription: 'Avvisi per le spese che hai programmato',
+          importance: Importance.defaultImportance,
+          priority: Priority.defaultPriority,
+        ),
+      );
+
   NotificationDetails _testDetails() => const NotificationDetails(
         android: AndroidNotificationDetails(
           _testChannelId,
@@ -231,6 +266,7 @@ class NotificationsService {
     await cancelEveningStatus();
     await cancelDailyReminder();
     await cancelExpenseReminder();
+    await cancelCycleEnd();
   }
 
   // -------------------- DEBUG/TEST --------------------
@@ -411,5 +447,166 @@ Future<void> cancelDailyReminder() async {
       matchDateTimeComponents: DateTimeComponents.time,
       payload: payloadOpenAddExpense,
     );
+  }
+  // -------------------- FINE CICLO --------------------
+
+  Future<void> cancelCycleEnd() async {
+    for (var i = 0; i < _cycleEndOffsets.length; i++) {
+      await _plugin.cancel(id: _cycleEndBase + i);
+    }
+  }
+
+  /// Programma l'avviso di fine ciclo (3 giorni e 1 giorno prima dell'ultimo
+  /// giorno). Il testo dipende da come sei messo ora: [monthRemaining] e'
+  /// quello che resta del budget del ciclo, [monthlySaving] il risparmio
+  /// previsto. Si ricalcola a ogni apertura dell'app.
+  Future<void> scheduleCycleEnd({
+    required DateTime cycleEnd,
+    required double monthRemaining,
+    required double monthlySaving,
+    String? goalTitle,
+    int hour = 12,
+    int minute = 0,
+  }) async {
+    await cancelCycleEnd();
+
+    final now = tz.TZDateTime.now(tz.local);
+
+    for (var i = 0; i < _cycleEndOffsets.length; i++) {
+      final k = _cycleEndOffsets[i];
+      final when = tz.TZDateTime(
+        tz.local,
+        cycleEnd.year,
+        cycleEnd.month,
+        cycleEnd.day - k,
+        hour,
+        minute,
+      );
+      if (!when.isAfter(now)) continue;
+
+      await _plugin.zonedSchedule(
+        id: _cycleEndBase + i,
+        title: 'Quanto Posso',
+        body: _cycleEndBody(
+          daysLeft: k,
+          monthRemaining: monthRemaining,
+          monthlySaving: monthlySaving,
+          goalTitle: goalTitle,
+        ),
+        scheduledDate: when,
+        notificationDetails: _cycleDetails(),
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      );
+    }
+  }
+
+  String _cycleEndBody({
+    required int daysLeft,
+    required double monthRemaining,
+    required double monthlySaving,
+    String? goalTitle,
+  }) {
+    final left = daysLeft == 1 ? 'Manca 1 giorno' : 'Mancano $daysLeft giorni';
+
+    if (monthRemaining < 0) {
+      return '$left al nuovo stipendio e sei sopra budget di ~${_euro(-monthRemaining)}€ ⚠️\n'
+          'Spendi solo il necessario: il risparmio del mese è a rischio.';
+    }
+
+    // Giorni da qui alla fine del ciclo, compreso quello dell'avviso.
+    final perDay = monthRemaining / (daysLeft + 1);
+
+    if (perDay < 5) {
+      return '$left e ti restano ~${_euro(monthRemaining)}€ (~${_euro(perDay)}€ al giorno) ⚠️\n'
+          'Ci sei quasi: occhio alle spese, tieni duro! 💪';
+    }
+
+    final saved = monthlySaving + monthRemaining;
+    final goal = goalTitle == null ? '' : ' per "$goalTitle"';
+    return '$left al nuovo stipendio e sei in linea 🎉\n'
+        'Se chiudi così metti da parte ~${_euro(saved)}€$goal. Continua così!';
+  }
+
+  /// Avviso immediato quando un ciclo si chiude e i soldi avanzati vengono
+  /// aggiunti all'obiettivo.
+  Future<void> showCycleClosed({
+    required double amount,
+    required String goalTitle,
+  }) async {
+    await _plugin.show(
+      id: _cycleClosedId,
+      title: 'Nuovo ciclo 🎉',
+      body: 'Ho aggiunto ${_euro(amount)}€ a "$goalTitle". '
+          'Ricordati di metterli davvero da parte! 💪',
+      notificationDetails: _cycleDetails(),
+    );
+  }
+
+  // -------------------- USCITE PROGRAMMATE --------------------
+
+  Future<void> cancelPlanned() async {
+    for (var i = 0; i < _plannedMax * 2; i++) {
+      await _plugin.cancel(id: _plannedBase + i);
+    }
+  }
+
+  /// Avvisi per le uscite programmate: la sera prima (18:00) e la mattina
+  /// del giorno (9:00). Si ricalcolano a ogni cambiamento.
+  Future<void> schedulePlanned(List<PlannedExpense> items) async {
+    await cancelPlanned();
+
+    final now = tz.TZDateTime.now(tz.local);
+    final sorted = [...items]..sort((a, b) => a.date.compareTo(b.date));
+    var n = 0;
+
+    for (final p in sorted) {
+      if (n >= _plannedMax) break;
+
+      final day = tz.TZDateTime(
+        tz.local,
+        p.date.year,
+        p.date.month,
+        p.date.day,
+        9,
+        0,
+      );
+      final eve = tz.TZDateTime(
+        tz.local,
+        p.date.year,
+        p.date.month,
+        p.date.day - 1,
+        18,
+        0,
+      );
+
+      var used = false;
+
+      if (eve.isAfter(now)) {
+        await _plugin.zonedSchedule(
+          id: _plannedBase + n * 2,
+          title: 'Domani: ${p.title}',
+          body: '${_euro(p.amount)}€ già messi da parte nel tuo budget 👍',
+          scheduledDate: eve,
+          notificationDetails: _plannedDetails(),
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        );
+        used = true;
+      }
+
+      if (day.isAfter(now)) {
+        await _plugin.zonedSchedule(
+          id: _plannedBase + n * 2 + 1,
+          title: 'Oggi: ${p.title}',
+          body: '${_euro(p.amount)}€ previsti. Quando l\'hai pagata, '
+              'aprila e conferma ✅',
+          scheduledDate: day,
+          notificationDetails: _plannedDetails(),
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        );
+        used = true;
+      }
+
+      if (used) n++;
+    }
   }
 }

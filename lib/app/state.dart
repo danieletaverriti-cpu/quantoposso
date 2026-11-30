@@ -16,6 +16,7 @@ class AppState extends ChangeNotifier {
   List<Income> incomes = [];
   List<FixedExpense> fixed = [];
   List<Goal> goals = [];
+  List<PlannedExpense> planned = [];
 
   SettingsModel settings = const SettingsModel(
     
@@ -49,11 +50,13 @@ bool get isProActive {
     incomes = repo.getIncomes();
     fixed = repo.getFixed();
     goals = repo.getGoals();
+    planned = repo.getPlanned();
     settings = repo.settings;
 
     profile = repo.getProfile();
     
     await _syncSalaryCycle();
+    await _closeCycleIfNeeded();
     await IapService.instance.init(this);
 
     notifyListeners();
@@ -123,6 +126,7 @@ Future<void> revokePro() async {
     incomes = repo.getIncomes();
     fixed = repo.getFixed();
     goals = repo.getGoals();
+    planned = repo.getPlanned();
     settings = repo.settings;
     profile = repo.getProfile();
     notifyListeners();
@@ -176,6 +180,16 @@ Future<void> importBackup(Map<String, dynamic> data) async {
     await repo.upsertGoal(g);
   }
 
+  // Planned
+  final importedPlanned =
+      ((data['planned'] as List?) ?? [])
+          .map((p) => PlannedExpense.fromMap(p as Map<dynamic, dynamic>))
+          .toList();
+
+  for (final p in importedPlanned) {
+    await repo.upsertPlanned(p);
+  }
+
   // Settings
   final importedSettings = ProGuard.keepCurrentPro(
     imported: SettingsModel.fromMap(
@@ -215,6 +229,69 @@ Future<void> importBackup(Map<String, dynamic> data) async {
 
   notifyListeners();
 }
+  // ---------------- USCITE PROGRAMMATE ----------------
+
+  /// Fine (esclusa) del ciclo in corso.
+  DateTime get currentCycleEndExclusive {
+    final cycle = SalaryCycleService.estimateCycle(
+      today: DateTime.now(),
+      paydayDay: settings.paydayDay,
+      lastSalaryDateIso: settings.lastSalaryDateIso,
+      useRealSalaryCycle: settings.useRealSalaryCycle,
+    );
+    return SalaryCycleService.addDays(cycle.end, 1);
+  }
+
+  /// Totale delle uscite programmate non ancora pagate che cadono prima di
+  /// [endExclusive] (quelle scadute e non confermate comprese).
+  double plannedReservedUntil(DateTime endExclusive) {
+    return planned
+        .where((p) => p.date.isBefore(endExclusive))
+        .fold<double>(0.0, (s, p) => s + p.amount);
+  }
+
+  /// Aggiunge o modifica (stesso id) una uscita programmata.
+  Future<void> addPlanned(PlannedExpense p) async {
+    await repo.upsertPlanned(p);
+    planned = repo.getPlanned();
+    await _rescheduleNotificationsSafe();
+
+    if (isProActive) {
+      await BackupService.instance.autoBackup(this);
+    }
+
+    notifyListeners();
+  }
+
+  Future<void> deletePlanned(String id) async {
+    await repo.deletePlanned(id);
+    planned = repo.getPlanned();
+    await _rescheduleNotificationsSafe();
+
+    if (isProActive) {
+      await BackupService.instance.autoBackup(this);
+    }
+
+    notifyListeners();
+  }
+
+  /// L'hai pagata: diventa una spesa vera, distribuita su tutto il ciclo
+  /// (era gia' riservata, quindi il budget resta com'era).
+  Future<void> confirmPlanned(PlannedExpense p) async {
+    final e = Expense(
+      id: 'e_${DateTime.now().millisecondsSinceEpoch}',
+      amount: p.amount,
+      category: p.category,
+      date: DateTime.now(),
+      note: p.title,
+      impact: ExpenseImpact.cycle,
+    );
+
+    await repo.deletePlanned(p.id);
+    planned = repo.getPlanned();
+    await addExpense(e);
+  }
+
   // Incomes
   Future<void> addIncome(Income i) async {
   await repo.upsertIncome(i);
@@ -382,9 +459,103 @@ Future<void> addFixed(FixedExpense e) async {
     settings = updated;
   }
 
+  /// A fine ciclo i soldi che avanzano (stipendio meno spese fisse meno
+  /// spese variabili: e' il risparmio previsto piu' quello che non hai speso)
+  /// vengono aggiunti all'obiettivo scelto in Impostazioni.
+  /// Il controllo parte all'avvio e quando l'app torna in primo piano.
+  Future<void> _closeCycleIfNeeded() async {
+    try {
+      final now = DateTime.now();
+      final cycle = SalaryCycleService.estimateCycle(
+        today: now,
+        paydayDay: settings.paydayDay,
+        lastSalaryDateIso: settings.lastSalaryDateIso,
+        useRealSalaryCycle: settings.useRealSalaryCycle,
+      );
+      final curStart =
+          DateTime(cycle.start.year, cycle.start.month, cycle.start.day);
+
+      final trackedRaw = settings.trackedCycleStartIso;
+      final trackedParsed =
+          trackedRaw == null ? null : DateTime.tryParse(trackedRaw);
+
+      Future<void> remember() async {
+        final updated = settings.copyWith(
+          trackedCycleStartIso: curStart.toIso8601String(),
+        );
+        await repo.saveSettings(updated);
+        settings = updated;
+      }
+
+      // Primo avvio con questa funzione: si segna il ciclo e basta.
+      if (trackedParsed == null) {
+        await remember();
+        return;
+      }
+
+      final tracked = DateTime(
+        trackedParsed.year,
+        trackedParsed.month,
+        trackedParsed.day,
+      );
+
+      if (!curStart.isAfter(tracked)) {
+        if (curStart.isBefore(tracked)) await remember();
+        return;
+      }
+
+      // Il ciclo [tracked, curStart) e' chiuso. Si segna subito il nuovo,
+      // cosi' lo spostamento avviene una volta sola.
+      await remember();
+
+      final goalId = settings.autoGoalId;
+      if (goalId == null) return;
+
+      final idx = goals.indexWhere((g) => g.id == goalId);
+      if (idx < 0) return;
+
+      // Solo cicli "normali": se manca un pezzo di dati non si sposta nulla.
+      final days = SalaryCycleService.daysBetween(tracked, curStart);
+      if (days < 20 || days > 45) return;
+
+      bool inRange(DateTime d) => !d.isBefore(tracked) && d.isBefore(curStart);
+
+      final income = incomes
+          .where((i) => inRange(i.date))
+          .fold<double>(0.0, (sum, i) => sum + i.amount);
+      if (income <= 0) return;
+
+      final spent = expenses
+          .where((e) => inRange(e.date))
+          .fold<double>(0.0, (sum, e) => sum + e.amount);
+      final fixedTotal = fixed.fold<double>(0.0, (sum, f) => sum + f.amount);
+
+      final saved = BudgetMath.cycleSavings(
+        income: income,
+        fixedTotal: fixedTotal,
+        variableSpent: spent,
+      );
+      if (saved < 1) return;
+
+      final goal = goals[idx];
+      await addGoal(goal.copyWith(currentAmount: goal.currentAmount + saved));
+      await NotificationsService.instance.showCycleClosed(
+        amount: saved,
+        goalTitle: goal.title,
+      );
+    } catch (e) {
+      if (kDebugMode) {
+        print('close cycle failed: $e');
+      }
+    }
+  }
+
   /// Ricalcola i testi delle notifiche. Si chiama all'avvio e quando l'app
   /// torna in primo piano, cosi' i numeri sono sempre quelli di oggi.
-  Future<void> refreshNotifications() => _rescheduleNotificationsSafe();
+  Future<void> refreshNotifications() async {
+    await _closeCycleIfNeeded();
+    await _rescheduleNotificationsSafe();
+  }
 
   Future<void> _rescheduleNotificationsSafe() async {
   try {
@@ -439,6 +610,7 @@ Future<void> addFixed(FixedExpense e) async {
       cycleRemainingDays: cycleRemainingDays,
       variableSpentToday: spentToday,
       variableSpentTodayFull: BudgetMath.spentTodayFull(expenses, now),
+      plannedReserved: plannedReservedUntil(cycleEndExclusive),
     );
 
     // Quota di oggi e dei prossimi giorni, per i testi delle notifiche.
@@ -487,6 +659,23 @@ Future<void> addFixed(FixedExpense e) async {
     } else {
       await NotificationsService.instance.cancelExpenseReminder();
     }
+
+    if (settings.cycleEndNoticeEnabled) {
+      String? goalTitle;
+      for (final g in goals) {
+        if (g.id == settings.autoGoalId) goalTitle = g.title;
+      }
+      await NotificationsService.instance.scheduleCycleEnd(
+        cycleEnd: cycle.end,
+        monthRemaining: snap.monthRemaining,
+        monthlySaving: settings.monthlySaving,
+        goalTitle: goalTitle,
+      );
+    } else {
+      await NotificationsService.instance.cancelCycleEnd();
+    }
+
+    await NotificationsService.instance.schedulePlanned(planned);
   } catch (e) {
     if (kDebugMode) {
       print('reschedule notifications failed: $e');
@@ -545,6 +734,7 @@ Future<void> addFixed(FixedExpense e) async {
     cycleRemainingDays: cycleRemainingDays,
     variableSpentToday: spentToday,
     variableSpentTodayFull: BudgetMath.spentTodayFull(expenses, now),
+    plannedReserved: plannedReservedUntil(cycleEndExclusive),
   );
 }
 

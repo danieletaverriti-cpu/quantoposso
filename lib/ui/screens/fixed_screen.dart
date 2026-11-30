@@ -7,6 +7,7 @@ import 'package:quantoposso/data/models.dart';
 import '../../services/ai_service.dart';
 import '../../services/category_guesser.dart';
 import '../widgets/format.dart';
+import '../widgets/planned_section.dart';
 
 // ---------------------------------------------------------------------------
 // Colori e categorie (le stesse delle spese, cosi tutta l'app e coerente)
@@ -202,7 +203,18 @@ class FixedScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (state.fixed.isEmpty)
-                        const _EmptyCard()
+                        ...[
+                          const _EmptyCard(),
+                          if (state.planned.isNotEmpty)
+                            PlannedSection(
+                              state: state,
+                              cycleEndExclusive:
+                                  state.currentCycleEndExclusive,
+                              title: 'Programmate',
+                              padding: const EdgeInsets.only(top: 28),
+                              maxItems: 50,
+                            ),
+                        ]
                       else ...[
                         _BreakdownCard(
                           cats: cats,
@@ -221,6 +233,14 @@ class FixedScreen extends StatelessWidget {
                             onDelete: state.deleteFixed,
                           ),
                         ],
+                        if (state.planned.isNotEmpty)
+                          PlannedSection(
+                            state: state,
+                            cycleEndExclusive: state.currentCycleEndExclusive,
+                            title: 'Programmate',
+                            padding: const EdgeInsets.only(top: 28),
+                            maxItems: 50,
+                          ),
                         const SizedBox(height: 18),
                         const Center(
                           child: Text(

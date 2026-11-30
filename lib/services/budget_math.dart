@@ -39,6 +39,21 @@ class BudgetSnapshot {
 class BudgetMath {
   static double _r2(double v) => double.parse(v.toStringAsFixed(2));
 
+  /// Quanto si riesce a mettere da parte in un ciclo chiuso: entrate meno
+  /// spese fisse meno spese variabili. Comprende il risparmio previsto
+  /// (gia' tolto dal budget) piu' quello che non e' stato speso, e scende se
+  /// si e' intaccato il risparmio. Arrotondato per difetto al centesimo;
+  /// mai sotto zero.
+  static double cycleSavings({
+    required double income,
+    required double fixedTotal,
+    required double variableSpent,
+  }) {
+    final raw = income - fixedTotal - variableSpent;
+    if (raw <= 0) return 0.0;
+    return (raw * 100 + 0.000001).floorToDouble() / 100;
+  }
+
   static bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
@@ -126,11 +141,16 @@ class BudgetMath {
     /// Totale delle spese di oggi per intero (vedi spentTodayFull).
     /// Se manca, si assume uguale a variableSpentToday.
     double? variableSpentTodayFull,
+
+    /// Spese programmate non ancora pagate che cadono nel ciclo: sono gia'
+    /// tolte dal budget, cosi' la quota di oggi le tiene in conto.
+    double plannedReserved = 0.0,
   }) {
     final now = DateTime(today.year, today.month, today.day);
 
     final monthBudget = monthlyIncome - fixedExpensesTotal - goalMonthlySaving;
-    final monthRemaining = monthBudget - variableSpentThisMonth;
+    final monthRemaining =
+        monthBudget - variableSpentThisMonth - plannedReserved;
 
     final rawDays = cycleRemainingDays ?? 1;
     final remainingDaysInCycle = rawDays <= 0 ? 1 : rawDays;

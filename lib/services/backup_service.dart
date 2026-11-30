@@ -45,6 +45,7 @@ class BackupService {
       'incomes': state.incomes.map((i) => i.toMap()).toList(),
       'fixed': state.fixed.map((f) => f.toMap()).toList(),
       'goals': state.goals.map((g) => g.toMap()).toList(),
+      'planned': state.planned.map((p) => p.toMap()).toList(),
       'settings': state.settings.toMap(),
       'profile': state.profile?.toMap(),
     };

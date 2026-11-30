@@ -9,6 +9,7 @@ class Repository {
   static const _boxIncomes = 'incomes';
   static const _boxFixed = 'fixed_expenses';
   static const _boxGoals = 'goals';
+  static const _boxPlanned = 'planned';
   static const _boxSettings = 'settings';
 
   // ✅ profilo onboarding
@@ -18,6 +19,7 @@ class Repository {
   late Box _incomes;
   late Box _fixed;
   late Box _goals;
+  late Box _planned;
   late Box _settings;
   late Box _profile;
 
@@ -26,6 +28,7 @@ class Repository {
     _incomes = await Hive.openBox(_boxIncomes);
     _fixed = await Hive.openBox(_boxFixed);
     _goals = await Hive.openBox(_boxGoals);
+    _planned = await Hive.openBox(_boxPlanned);
     _settings = await Hive.openBox(_boxSettings);
     _profile = await Hive.openBox(_boxProfile);
   }
@@ -69,6 +72,17 @@ class Repository {
 
   Future<void> upsertGoal(Goal g) async => _goals.put(g.id, g.toMap());
   Future<void> deleteGoal(String id) async => _goals.delete(id);
+
+  // -------------------- PLANNED --------------------
+  List<PlannedExpense> getPlanned() => _planned.values
+      .whereType<Map>()
+      .map((e) => PlannedExpense.fromMap(Map<dynamic, dynamic>.from(e)))
+      .toList()
+    ..sort((a, b) => a.date.compareTo(b.date));
+
+  Future<void> upsertPlanned(PlannedExpense p) async =>
+      _planned.put(p.id, p.toMap());
+  Future<void> deletePlanned(String id) async => _planned.delete(id);
 
   // -------------------- SETTINGS --------------------
   SettingsModel get settings {
@@ -138,6 +152,7 @@ class Repository {
     await _incomes.clear();
     await _fixed.clear();
     await _goals.clear();
+    await _planned.clear();
     await _settings.clear();
     await _profile.clear();
   }

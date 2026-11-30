@@ -172,6 +172,7 @@ Future<void> _clearAvatar() async {
     fixedExpensesTotal: fixed,
     goalMonthlySaving: widget.state.settings.monthlySaving,
     variableSpentThisMonth: spentCycle,
+    plannedReserved: widget.state.plannedReservedUntil(cycleEndExclusive),
     cycleTotalDays: cycleTotalDays,
     cycleRemainingDays: cycleRemainingDays,
     variableSpentToday: BudgetMath.spentTodayWeighted(
@@ -226,6 +227,9 @@ Future<void> _clearAvatar() async {
     } else {
       await NotificationsService.instance.cancelExpenseReminder();
     }
+
+    // Fine ciclo e resto: li ricalcola lo stato dell'app.
+    await widget.state.refreshNotifications();
   }
 
   Future<void> _pickTime({
@@ -702,9 +706,155 @@ void _showAppInfo() {
               focusedBorder: border(_Ui.blue, 1.6),
             ),
           ),
+          const SizedBox(height: 12),
+          _autoGoalPicker(s),
         ],
       ),
     );
+  }
+
+  /// Obiettivo che riceve in automatico i soldi avanzati a fine ciclo.
+  Widget _autoGoalPicker(SettingsModel s) {
+    Goal? current;
+    for (final g in widget.state.goals) {
+      if (g.id == s.autoGoalId) current = g;
+    }
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: () => _pickAutoGoal(s),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        decoration: BoxDecoration(
+          color: _Ui.bg,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.flag_outlined, color: _Ui.blue, size: 22),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'A fine ciclo i soldi avanzati vanno in',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _Ui.mute,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    current?.title ?? 'Nessun obiettivo',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: _Ui.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: _Ui.mute),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAutoGoal(SettingsModel s) async {
+    final goals = widget.state.goals;
+
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Dove mettere i soldi avanzati?',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: _Ui.ink,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'A fine ciclo aggiungo in automatico quello che non hai '
+                'speso, risparmio previsto compreso.',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: _Ui.mute,
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (goals.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'Non hai ancora obiettivi: creane uno dalla sezione Obiettivi.',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: _Ui.ink,
+                    ),
+                  ),
+                ),
+              for (final g in goals)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    g.title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: _Ui.ink,
+                    ),
+                  ),
+                  trailing: g.id == s.autoGoalId
+                      ? const Icon(Icons.check_circle, color: _Ui.blue)
+                      : null,
+                  onTap: () => Navigator.pop(ctx, g.id),
+                ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  'Nessuno',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: _Ui.mute,
+                  ),
+                ),
+                trailing: s.autoGoalId == null
+                    ? const Icon(Icons.check_circle, color: _Ui.blue)
+                    : null,
+                onTap: () => Navigator.pop(ctx, ''),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (picked == null) return;
+
+    final updated = picked.isEmpty
+        ? s.copyWith(clearAutoGoalId: true)
+        : s.copyWith(autoGoalId: picked);
+    await widget.state.saveSettings(updated);
+    if (mounted) setState(() {});
   }
 
   // ----------------------------- Notifiche -----------------------------
@@ -885,6 +1035,24 @@ void _showAppInfo() {
                   expenseReminderHour: t.hour,
                   expenseReminderMinute: t.minute,
                 );
+                await widget.state.saveSettings(updated);
+                await _applyAllSchedules(updated);
+              },
+            ),
+          ),
+          divider,
+          _SettingsRow(
+            icon: Icons.flag_outlined,
+            bg: const Color(0xFFF1EEFF),
+            fg: const Color(0xFF6D5BF6),
+            title: 'Fine ciclo',
+            subtitle: 'Incoraggiamento o avviso negli ultimi giorni',
+            trailing: _Toggle(
+              value: s.cycleEndNoticeEnabled,
+              onChanged: (v) async {
+                await NotificationsService.instance
+                    .requestPermissionsIfNeeded();
+                final updated = s.copyWith(cycleEndNoticeEnabled: v);
                 await widget.state.saveSettings(updated);
                 await _applyAllSchedules(updated);
               },

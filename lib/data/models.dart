@@ -216,6 +216,17 @@ class SettingsModel {
   /// Risparmio mensile
   final double monthlySaving;
 
+  /// Obiettivo che riceve in automatico i soldi avanzati a fine ciclo
+  /// (null = nessuno).
+  final String? autoGoalId;
+
+  /// Inizio del ciclo in corso l'ultima volta che l'app l'ha controllato:
+  /// serve a capire quando un ciclo si chiude.
+  final String? trackedCycleStartIso;
+
+  /// Notifica "mancano pochi giorni" a fine ciclo.
+  final bool cycleEndNoticeEnabled;
+
   // -------------------- NOTIFICHE --------------------
   /// Mattina: "Oggi puoi spendere..."
   final bool morningBudgetEnabled;
@@ -261,6 +272,9 @@ this.appLockSetupCompleted = false,
    this.useRealSalaryCycle = false,
     // app
     this.monthlySaving = 300,
+    this.autoGoalId,
+    this.trackedCycleStartIso,
+    this.cycleEndNoticeEnabled = true,
 
     // notifiche (default attive)
     this.morningBudgetEnabled = true,
@@ -308,6 +322,9 @@ this.appLockSetupCompleted = false,
 
         // app
         'monthlySaving': monthlySaving,
+        'autoGoalId': autoGoalId,
+        'trackedCycleStartIso': trackedCycleStartIso,
+        'cycleEndNoticeEnabled': cycleEndNoticeEnabled,
         'paydayDay' : paydayDay,
         'lastSalaryDateIso' : lastSalaryDateIso,
         'useRealSalaryCycle': useRealSalaryCycle,
@@ -359,6 +376,9 @@ appLockSetupCompleted: (m['appLockSetupCompleted'] as bool?) ?? false,
 
         // app
         monthlySaving: ((m['monthlySaving'] as num?) ?? 300).toDouble(),
+        autoGoalId: m['autoGoalId'] as String?,
+        trackedCycleStartIso: m['trackedCycleStartIso'] as String?,
+        cycleEndNoticeEnabled: (m['cycleEndNoticeEnabled'] as bool?) ?? true,
         paydayDay: (m['paydayDay'] as int?) ?? 10,
         lastSalaryDateIso: m['lastSalaryDateIso'] as String?,
         useRealSalaryCycle: (m['useRealSalaryCycle'] as bool?) ?? false,
@@ -411,6 +431,10 @@ bool? appLockSetupCompleted,
 
     // app
     double? monthlySaving,
+    String? autoGoalId,
+    bool clearAutoGoalId = false,
+    String? trackedCycleStartIso,
+    bool? cycleEndNoticeEnabled,
     int? paydayDay,
     String? lastSalaryDateIso,
     bool? useRealSalaryCycle,
@@ -471,6 +495,11 @@ appLockSetupCompleted: appLockSetupCompleted ?? this.appLockSetupCompleted,
       
       // app
       monthlySaving: monthlySaving ?? this.monthlySaving,
+      autoGoalId: clearAutoGoalId ? null : (autoGoalId ?? this.autoGoalId),
+      trackedCycleStartIso:
+          trackedCycleStartIso ?? this.trackedCycleStartIso,
+      cycleEndNoticeEnabled:
+          cycleEndNoticeEnabled ?? this.cycleEndNoticeEnabled,
       paydayDay: paydayDay ?? this.paydayDay,
       lastSalaryDateIso: clearLastSalaryDateIso
     ? null
@@ -556,4 +585,53 @@ class UserProfile {
       profileGoal: goal.isEmpty ? null : goal,
     );
   }
+}
+
+/// Una spesa gia' prevista (visita, parrucchiere, bollo...). Il budget la
+/// riserva da subito; quando la paghi diventa una spesa normale.
+@immutable
+class PlannedExpense {
+  final String id;
+  final String title;
+  final double amount;
+  final DateTime date;
+  final String category;
+
+  const PlannedExpense({
+    required this.id,
+    required this.title,
+    required this.amount,
+    required this.date,
+    this.category = 'Varie',
+  });
+
+  PlannedExpense copyWith({
+    String? title,
+    double? amount,
+    DateTime? date,
+    String? category,
+  }) =>
+      PlannedExpense(
+        id: id,
+        title: title ?? this.title,
+        amount: amount ?? this.amount,
+        date: date ?? this.date,
+        category: category ?? this.category,
+      );
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'title': title,
+        'amount': amount,
+        'date': date.toIso8601String(),
+        'category': category,
+      };
+
+  factory PlannedExpense.fromMap(Map<dynamic, dynamic> m) => PlannedExpense(
+        id: (m['id'] as String?) ?? '',
+        title: (m['title'] as String?) ?? '',
+        amount: ((m['amount'] as num?) ?? 0).toDouble(),
+        date: DateTime.tryParse((m['date'] as String?) ?? '') ?? DateTime.now(),
+        category: (m['category'] as String?) ?? 'Varie',
+      );
 }

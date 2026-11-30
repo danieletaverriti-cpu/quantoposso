@@ -10,6 +10,7 @@ import '../../services/salary_cycle.dart';
 import 'package:quantoposso/data/models.dart';
 import 'package:path_provider/path_provider.dart';
 import 'pro_screen.dart';
+import '../widgets/planned_section.dart';
 import '../widgets/voice_entry.dart';
 
 
@@ -233,6 +234,7 @@ final cycleEndExclusive = SalaryCycleService.addDays(cycle.end, 1);
   cycleRemainingDays: cycleRemainingDays,
   variableSpentToday: spentToday,
   variableSpentTodayFull: BudgetMath.spentTodayFull(state.expenses, now),
+  plannedReserved: state.plannedReservedUntil(cycleEndExclusive),
 );
 
       final daysLeft = remainingDaysInCycle <= 0 ? 1 : remainingDaysInCycle;
@@ -489,6 +491,10 @@ final isFuture = r.weekIndex > currentWeek;
                       ),
                     ],
                   ),
+                ),
+                PlannedSection(
+                  state: state,
+                  cycleEndExclusive: cycleEndExclusive,
                 ),
                 const SizedBox(height: 32),
                 _WeeklySection(
