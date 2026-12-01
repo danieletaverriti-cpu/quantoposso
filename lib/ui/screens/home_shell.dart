@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:quantoposso/app/state.dart';
 import 'dashboard_screen.dart' as dash;
 import 'movements_screen.dart' as mov;
@@ -10,6 +11,7 @@ import 'faq_screen.dart';
 import '../../services/salary_cycle.dart';
 import 'package:quantoposso/ui/screens/pro_screen.dart';
 import 'package:quantoposso/ui/screens/statistics_screen.dart';
+import 'package:quantoposso/ui/screens/import_screen.dart';
 import 'package:quantoposso/ui/screens/security/app_lock_screen.dart';
 
 class HomeShell extends StatefulWidget {
@@ -193,95 +195,501 @@ Widget _bottomItem({
   );
 }
 
-Widget _drawerTile({
-  required IconData icon,
-  required String title,
-  required VoidCallback onTap,
-  String? subtitle,
-  bool showPro = false,
-}) {
-  return Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Material(
-      color: const Color(0xFFF8FAFF),
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF2563EB), Color(0xFF7C3AED)],
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: Colors.white, size: 20),
-              ),
-              const SizedBox(width: 12),
+  void _openImport() {
+    Navigator.pop(context); // chiude drawer
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ImportScreen(state: widget.state),
+      ),
+    );
+  }
 
+  void _openPro() {
+    Navigator.pop(context); // chiude drawer
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ProScreen(state: widget.state),
+      ),
+    );
+  }
+
+  void _drawerGo(int i) {
+    Navigator.pop(context); // chiude drawer
+    _go(i);
+  }
+
+  Widget _drawerSection(String label) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 14, 10, 8),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 11.5,
+          letterSpacing: 1.1,
+          fontWeight: FontWeight.w800,
+          color: Color(0xFF94A3B8),
+        ),
+      ),
+    );
+  }
+
+  Widget _drawerItem({
+    required IconData icon,
+    required String title,
+    required Color tint,
+    required VoidCallback onTap,
+    String? subtitle,
+    bool active = false,
+    bool showPro = false,
+    String? badge,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: active ? const Color(0xFFE9EFFF) : Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: active ? tint : tint.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(
+                    icon,
+                    size: 21,
+                    color: active ? Colors.white : tint,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                          color: active
+                              ? const Color(0xFF1E40AF)
+                              : const Color(0xFF0F172A),
+                        ),
+                      ),
+                      if (subtitle != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Text(
+                            subtitle,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.grey.shade600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (badge != null)
+                  Container(
+                    margin: const EdgeInsets.only(left: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFDDF6E8),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      badge,
+                      style: const TextStyle(
+                        color: Color(0xFF15803D),
+                        fontWeight: FontWeight.w900,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                if (showPro)
+                  Container(
+                    margin: const EdgeInsets.only(left: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFB300),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text(
+                      'PRO',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _drawerHeader(BuildContext context) {
+    final st = widget.state;
+    final isPro = st.isProActive;
+    final snap = st.budget;
+    final euro = NumberFormat.currency(locale: 'it_IT', symbol: '€');
+
+    final profileName = (st.profile?.name ?? '')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .map((w) => w[0].toUpperCase() + w.substring(1))
+        .join(' ');
+    final initial = profileName.isEmpty ? 'Q' : profileName[0].toUpperCase();
+
+    final today = snap.todayRemaining;
+    final over = today < 0;
+    final days = snap.remainingDaysInMonth;
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(
+        18,
+        MediaQuery.of(context).padding.top + 18,
+        18,
+        20,
+      ),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFF2563EB), Color(0xFF7C3AED)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  CircleAvatar(
+                    radius: 28,
+                    backgroundColor: Colors.white,
+                    child: Text(
+                      initial,
+                      style: const TextStyle(
+                        color: Color(0xFF1E40AF),
+                        fontWeight: FontWeight.w900,
+                        fontSize: 22,
+                      ),
+                    ),
+                  ),
+                  if (isPro)
+                    Positioned(
+                      right: -4,
+                      bottom: -4,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFB300),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: const Icon(
+                          Icons.workspace_premium_rounded,
+                          size: 13,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      title,
+                      profileName.isEmpty ? 'Ciao!' : 'Ciao, $profileName',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 20,
                       ),
                     ),
-
-                    if (subtitle != null)
-                      Text(
-                        subtitle,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.grey.shade600,
-                        ),
+                    const SizedBox(height: 3),
+                    Text(
+                      isPro ? 'Quanto Posso PRO' : 'Quanto Posso',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.88),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
                       ),
+                    ),
                   ],
                 ),
               ),
-
-              if (showPro)
-                Container(
-                  margin: const EdgeInsets.only(right: 8),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFB300),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: const Text(
-                    'PRO',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 11,
-                    ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        over ? 'OGGI SEI OLTRE DI' : 'OGGI PUOI SPENDERE',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 11,
+                          letterSpacing: 1,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        euro.format(over ? -today : today),
+                        style: TextStyle(
+                          color: over ? const Color(0xFFFFC9BD) : Colors.white,
+                          fontSize: 28,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
+                if (days > 0)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$days',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        Text(
+                          days == 1 ? 'giorno' : 'giorni',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: Colors.grey,
+  Widget _buildDrawer(BuildContext context) {
+    final isPro = widget.state.isProActive;
+
+    return Column(
+      children: [
+        _drawerHeader(context),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+            children: [
+              _drawerSection('NAVIGA'),
+              _drawerItem(
+                icon: Icons.grid_view_rounded,
+                title: 'Home',
+                tint: const Color(0xFF2563EB),
+                active: index == 0,
+                onTap: () => _drawerGo(0),
+              ),
+              _drawerItem(
+                icon: Icons.receipt_long_rounded,
+                title: 'Movimenti',
+                tint: const Color(0xFF0EA5E9),
+                active: index == 1,
+                onTap: () => _drawerGo(1),
+              ),
+              _drawerItem(
+                icon: Icons.lock_rounded,
+                title: 'Uscite fisse',
+                tint: const Color(0xFF7C3AED),
+                active: index == 3,
+                onTap: () => _drawerGo(3),
+              ),
+              _drawerItem(
+                icon: Icons.emoji_events_rounded,
+                title: 'Obiettivi',
+                tint: const Color(0xFFF59E0B),
+                active: index == 4,
+                onTap: () => _drawerGo(4),
+              ),
+
+              _drawerSection('ANALISI E STRUMENTI'),
+              _drawerItem(
+                icon: Icons.bar_chart_rounded,
+                title: 'Statistiche',
+                subtitle: isPro
+                    ? 'Analisi, categorie e insight'
+                    : 'Scopri dove vanno i tuoi soldi',
+                tint: const Color(0xFF10B981),
+                showPro: !isPro,
+                onTap: _openStatistics,
+              ),
+              _drawerItem(
+                icon: Icons.table_view_rounded,
+                title: 'Importa movimenti',
+                subtitle: 'Da Excel o CSV',
+                tint: const Color(0xFF14B8A6),
+                badge: 'Nuovo',
+                onTap: _openImport,
+              ),
+              _drawerItem(
+                icon: Icons.build_rounded,
+                title: 'Strumenti',
+                subtitle: isPro
+                    ? 'Export • Backup • Ripristino'
+                    : 'Disponibile con Quanto Posso PRO',
+                tint: const Color(0xFF6366F1),
+                showPro: !isPro,
+                onTap: _openTools,
+              ),
+
+              _drawerSection('ALTRO'),
+              _drawerItem(
+                icon: Icons.settings_rounded,
+                title: 'Impostazioni',
+                tint: const Color(0xFF64748B),
+                onTap: _openSettings,
+              ),
+              _drawerItem(
+                icon: Icons.help_outline_rounded,
+                title: 'FAQ',
+                tint: const Color(0xFF0EA5A4),
+                onTap: _openFaq,
               ),
             ],
           ),
         ),
-      ),
-    ),
-  );
-}
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+            child: isPro
+                ? Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF4D6),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.workspace_premium_rounded,
+                            size: 18, color: Color(0xFFB45309)),
+                        SizedBox(width: 6),
+                        Text(
+                          'PRO attivo',
+                          style: TextStyle(
+                            color: Color(0xFFB45309),
+                            fontWeight: FontWeight.w900,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: _openPro,
+                      child: Ink(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFFFB300), Color(0xFFFF8A00)],
+                          ),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.workspace_premium_rounded,
+                                color: Colors.white, size: 26),
+                            const SizedBox(width: 12),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Passa a PRO',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                  SizedBox(height: 2),
+                                  Text(
+                                    'Statistiche, backup e import illimitati',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right_rounded,
+                                color: Colors.white),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
 
   bool _isAddOpen() {
     // Se sei sulla tab "Aggiungi" (index 2), considera già aperto “Add”
@@ -337,159 +745,16 @@ void openAdd({required int mode}) {
       body: pages[index],
 
       drawer: Drawer(
-  child: SafeArea(
-    child: Column(
-      children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              colors: [Color(0xFF2563EB), Color(0xFF7C3AED)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
-          child: Builder(
-            builder: (context) {
-              final profileName = (widget.state.profile?.name ?? '')
-                  .trim()
-                  .split(RegExp(r'\s+'))
-                  .where((w) => w.isNotEmpty)
-                  .map((w) => w[0].toUpperCase() + w.substring(1))
-                  .join(' ');
-              final initial = profileName.isEmpty
-                  ? 'Q'
-                  : profileName[0].toUpperCase();
-
-              return Row(
-                children: [
-                  CircleAvatar(
-                    radius: 26,
-                    backgroundColor: Colors.white,
-                    child: Text(
-                      initial,
-                      style: const TextStyle(
-                        color: Color(0xFF1E40AF),
-                        fontWeight: FontWeight.w900,
-                        fontSize: 20,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          profileName.isEmpty ? 'Quanto Posso' : profileName,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w900,
-                            fontSize: 18,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Menu rapido',
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.90),
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
+        backgroundColor: Colors.white,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.horizontal(right: Radius.circular(32)),
         ),
-
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-            children: [
-              _drawerTile(
-                icon: Icons.settings_rounded,
-                title: 'Impostazioni',
-                onTap: _openSettings,
-              ),
-              _drawerTile(
-                icon: Icons.help_outline_rounded,
-                title: 'FAQ',
-                onTap: _openFaq,
-              ),
-              _drawerTile(
-                icon: Icons.emoji_events_rounded,
-                title: 'Obiettivi',
-                onTap: () {
-                  Navigator.pop(context);
-                  _go(4);
-                },
-              ),
-              _drawerTile(
-                icon: Icons.lock_rounded,
-                title: 'Uscite fisse',
-                onTap: () {
-                  Navigator.pop(context);
-                  _go(3);
-                },
-              ),
-              _drawerTile(
-                icon: Icons.receipt_long_rounded,
-                title: 'Movimenti',
-                onTap: () {
-                  Navigator.pop(context);
-                  _go(1);
-                },
-              ),
-             _drawerTile(
-  icon: Icons.build_rounded,
-  title: 'Strumenti',
-  subtitle: widget.state.isProActive
-      ? 'Export • Backup • Ripristino'
-      : 'Disponibile con QuantoPosso PRO',
-  showPro: !widget.state.isProActive,
-  onTap: _openTools,
-),
-_drawerTile(
-  icon: Icons.bar_chart_rounded,
-  title: 'Statistiche',
-  subtitle: widget.state.isProActive
-      ? 'Analisi, categorie e insight'
-      : 'Scopri dove vanno i tuoi soldi',
-  showPro: !widget.state.isProActive,
-  onTap: _openStatistics,
-),
-            ],
-          ),
+        clipBehavior: Clip.antiAlias,
+        child: ListenableBuilder(
+          listenable: widget.state,
+          builder: (context, _) => _buildDrawer(context),
         ),
-
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF4F6FA),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Text(
-              'v1.0',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: Colors.grey.shade700,
-                  ),
-            ),
-          ),
-        ),
-      ],
-    ),
-  ),
-),
+      ),
 
    bottomNavigationBar: Padding(
   padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),

@@ -52,7 +52,7 @@ const List<String> _incomeCategories = [
   'Altro',
 ];
 
-enum _Stage { start, busy, preview }
+enum _Stage { start, busy, period, preview }
 
 class _Item {
   final ImportLine line;
@@ -99,10 +99,50 @@ class _ImportScreenState extends State<ImportScreen> {
   int? _remainingFree;
   bool _saving = false;
 
+  // Periodo scelto: si importa solo cio' che e' dentro (e solo questo
+  // arriva all'AI). Date senza orario, estremi inclusi.
+  DateTime? _pStart;
+  DateTime? _pEnd;
+  int _outside = 0;
+
   // Risposte dell'AI gia' ottenute, per non richiederle se si cambia il segno.
   final Map<String, ImportAiResult> _aiCache = {};
 
   final _euro = NumberFormat.currency(locale: 'it_IT', symbol: '€');
+  final _dfShort = DateFormat('dd/MM/yy');
+
+  DateTime _d(DateTime x) => DateTime(x.year, x.month, x.day);
+  DateTime _addDays(DateTime x, int n) => DateTime(x.year, x.month, x.day + n);
+
+  DateTime get _curStart => _d(widget.state.currentCycleStart);
+  DateTime get _curEnd => _addDays(_d(widget.state.currentCycleEndExclusive), -1);
+
+  DateTime get _prevStart {
+    final c = _curStart;
+    final pm = DateTime(c.year, c.month - 1, 1);
+    final dim = DateTime(c.year, c.month, 0).day;
+    return DateTime(pm.year, pm.month, c.day > dim ? dim : c.day);
+  }
+
+  DateTime get _prevEnd => _addDays(_curStart, -1);
+
+  bool _inPeriod(DateTime x) {
+    final d = _d(x);
+    return !d.isBefore(_pStart!) && !d.isAfter(_pEnd!);
+  }
+
+  int _countIn(DateTime a, DateTime b) => _table!.lines.where((l) {
+        final d = _d(l.date);
+        return !d.isBefore(a) && !d.isAfter(b);
+      }).length;
+
+  DateTime get _fileMin => _d(_table!.lines
+      .map((l) => l.date)
+      .reduce((a, b) => a.isBefore(b) ? a : b));
+
+  DateTime get _fileMax => _d(_table!.lines
+      .map((l) => l.date)
+      .reduce((a, b) => a.isAfter(b) ? a : b));
 
   @override
   void initState() {
@@ -156,12 +196,34 @@ class _ImportScreenState extends State<ImportScreen> {
       final bytes = await File(path).readAsBytes();
       final table = ImportParser.parseFile(name, bytes);
 
+      // Subito dopo la lettura si cancella la copia temporanea del file che
+      // il selettore ha messo nella cache del telefono.
+      try {
+        await FilePicker.platform.clearTemporaryFiles();
+      } catch (_) {}
+
       _fileName = name;
       _table = table;
       _positiveIsExpense = !table.hasNegatives && !table.separateColumns;
       _aiCache.clear();
+      _items = [];
+      _aiNote = null;
 
-      await _prepare();
+      // Periodo di partenza: il ciclo in corso se nel file c'e' qualcosa,
+      // altrimenti il ciclo precedente, altrimenti tutto il file.
+      if (_countIn(_curStart, _curEnd) > 0) {
+        _pStart = _curStart;
+        _pEnd = _curEnd;
+      } else if (_countIn(_prevStart, _prevEnd) > 0) {
+        _pStart = _prevStart;
+        _pEnd = _prevEnd;
+      } else {
+        _pStart = _fileMin;
+        _pEnd = _fileMax;
+      }
+
+      if (!mounted) return;
+      setState(() => _stage = _Stage.period);
     } on ImportException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -226,7 +288,10 @@ class _ImportScreenState extends State<ImportScreen> {
     final items = <_Item>[];
     final needAi = <int>[]; // indici in items
 
-    for (final line in table.lines) {
+    final inPeriod = table.lines.where((l) => _inPeriod(l.date)).toList();
+    _outside = table.lines.length - inPeriod.length;
+
+    for (final line in inPeriod) {
       final income = _isIncomeAmount(line.amount);
       final amount = line.amount.abs();
       final desc = line.description;
@@ -318,6 +383,87 @@ class _ImportScreenState extends State<ImportScreen> {
     return res ?? false;
   }
 
+  /// Mostra esattamente cosa verrebbe inviato all'AI e chiede conferma.
+  Future<bool> _confirmSend(Map<int, String> preview) async {
+    final rows = preview.entries.toList();
+
+    final res = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cosa verrà inviato all\'AI'),
+        content: SizedBox(
+          width: double.maxFinite,
+          height: 380,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Solo queste ${rows.length} righe, già ripulite da IBAN, numeri e nomi. '
+                'Il resto del file e le date non escono dal telefono.',
+                style: const TextStyle(
+                  color: _mute,
+                  fontSize: 13,
+                  height: 1.35,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: ListView.separated(
+                  itemCount: rows.length,
+                  separatorBuilder: (context, i) =>
+                      const Divider(height: 1, color: _line),
+                  itemBuilder: (context, i) {
+                    final it = _items[rows[i].key];
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              rows[i].value,
+                              style: const TextStyle(
+                                color: _ink,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            _euro.format(it.amount),
+                            style: const TextStyle(
+                              color: _mute,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Non inviare'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Invia e classifica'),
+          ),
+        ],
+      ),
+    );
+
+    return res ?? false;
+  }
+
   Future<void> _runAi(List<int> indexes) async {
     var consent = await AiService.instance.consentDecision();
     if (!mounted) return;
@@ -334,9 +480,31 @@ class _ImportScreenState extends State<ImportScreen> {
       return;
     }
 
+    // Testo ripulito che verrebbe inviato: lo si mostra prima di mandare.
+    final preview = <int, String>{};
+    for (final idx in indexes) {
+      final c = ImportRedactor.clean(_items[idx].line.description);
+      if (c.length >= 2) preview[idx] = c;
+    }
+
+    if (preview.isEmpty) {
+      _aiNote = '${indexes.length} movimenti non riconosciuti: li ho messi in "Varie". '
+          'Puoi cambiarli toccando la categoria.';
+      return;
+    }
+
+    final ok = await _confirmSend(preview);
+    if (!mounted) return;
+
+    if (!ok) {
+      _aiNote = 'Non ho inviato nulla all\'AI: ${indexes.length} movimenti sono in "Varie". '
+          'Puoi cambiarli toccando la categoria.';
+      return;
+    }
+
     setState(() {
       _stage = _Stage.busy;
-      _busyText = 'Sto classificando ${indexes.length} movimenti con l\'AI...';
+      _busyText = 'Sto classificando ${preview.length} movimenti con l\'AI...';
     });
 
     var done = 0;
@@ -349,11 +517,10 @@ class _ImportScreenState extends State<ImportScreen> {
       final batch = <ImportAiItem>[];
       final cleanById = <int, String>{};
       for (final idx in chunk) {
-        final it = _items[idx];
-        final clean = ImportRedactor.clean(it.line.description);
-        if (clean.length < 2) continue;
+        final clean = preview[idx];
+        if (clean == null) continue;
         cleanById[idx] = clean;
-        batch.add(ImportAiItem(id: idx, note: clean, amount: it.amount));
+        batch.add(ImportAiItem(id: idx, note: clean, amount: _items[idx].amount));
       }
       if (batch.isEmpty) continue;
 
@@ -407,9 +574,10 @@ class _ImportScreenState extends State<ImportScreen> {
       final it = _items[i];
       if (!it.selected || it.savings) continue;
 
-      final note = it.line.description.trim().isEmpty
-          ? it.category
-          : it.line.description.trim();
+      // Si salva solo la descrizione ripulita: IBAN, numeri di carta, nomi
+      // dopo "a favore di" ecc. non entrano mai nei dati dell'app.
+      final cleaned = ImportRedactor.clean(it.line.description);
+      final note = cleaned.isEmpty ? it.category : cleaned;
 
       if (it.isIncome) {
         incomes.add(Income(
@@ -476,8 +644,244 @@ class _ImportScreenState extends State<ImportScreen> {
       body: switch (_stage) {
         _Stage.start => _buildStart(),
         _Stage.busy => _buildBusy(),
+        _Stage.period => _buildPeriod(),
         _Stage.preview => _buildPreview(),
       },
+    );
+  }
+
+  Future<void> _confirmPeriod() async {
+    setState(() {
+      _stage = _Stage.busy;
+      _busyText = 'Sto preparando i movimenti...';
+    });
+    try {
+      await _prepare();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _stage = _Stage.start;
+        _error = 'Non sono riuscito a preparare i movimenti. Riprova.';
+      });
+    }
+  }
+
+  Future<void> _pickCustomPeriod() async {
+    final min = _fileMin;
+    final max = _fileMax;
+    var s = _pStart ?? min;
+    var e = _pEnd ?? max;
+    if (s.isBefore(min)) s = min;
+    if (e.isAfter(max)) e = max;
+    if (e.isBefore(s)) e = s;
+
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: min,
+      lastDate: max,
+      initialDateRange: DateTimeRange(start: s, end: e),
+      helpText: 'Scegli il periodo da importare',
+    );
+
+    if (range != null && mounted) {
+      setState(() {
+        _pStart = _d(range.start);
+        _pEnd = _d(range.end);
+      });
+    }
+  }
+
+  Widget _periodTile({
+    required String title,
+    required String subtitle,
+    required int count,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFFE6EDFF) : Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: selected ? _blue : _line,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              selected
+                  ? Icons.radio_button_checked_rounded
+                  : Icons.radio_button_unchecked_rounded,
+              color: selected ? _blue : _mute,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: _ink,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: _mute,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              '$count',
+              style: TextStyle(
+                color: count > 0 ? _ink : _mute,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPeriod() {
+    final table = _table!;
+    final min = _fileMin;
+    final max = _fileMax;
+
+    bool same(DateTime a, DateTime b) =>
+        _pStart != null &&
+        _pEnd != null &&
+        _pStart == a &&
+        _pEnd == b;
+
+    final isCur = same(_curStart, _curEnd);
+    final isPrev = same(_prevStart, _prevEnd);
+    final isAll = same(min, max);
+    final isCustom = !isCur && !isPrev && !isAll;
+
+    final count = (_pStart == null || _pEnd == null)
+        ? 0
+        : _countIn(_pStart!, _pEnd!);
+
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+            children: [
+              const Text(
+                'Quale periodo vuoi importare?',
+                style: TextStyle(
+                  color: _ink,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '$_fileName contiene ${table.lines.length} movimenti dal '
+                '${_dfShort.format(min)} al ${_dfShort.format(max)}. '
+                'Quello che sta fuori dal periodo scelto non viene importato '
+                'e non viene mai inviato all\'AI.',
+                style: const TextStyle(
+                  color: _mute,
+                  fontSize: 13.5,
+                  height: 1.4,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 16),
+              _periodTile(
+                title: 'Ciclo in corso',
+                subtitle:
+                    '${_dfShort.format(_curStart)} – ${_dfShort.format(_curEnd)}',
+                count: _countIn(_curStart, _curEnd),
+                selected: isCur,
+                onTap: () => setState(() {
+                  _pStart = _curStart;
+                  _pEnd = _curEnd;
+                }),
+              ),
+              _periodTile(
+                title: 'Ciclo precedente',
+                subtitle:
+                    '${_dfShort.format(_prevStart)} – ${_dfShort.format(_prevEnd)}',
+                count: _countIn(_prevStart, _prevEnd),
+                selected: isPrev,
+                onTap: () => setState(() {
+                  _pStart = _prevStart;
+                  _pEnd = _prevEnd;
+                }),
+              ),
+              _periodTile(
+                title: 'Tutto il file',
+                subtitle: '${_dfShort.format(min)} – ${_dfShort.format(max)}',
+                count: table.lines.length,
+                selected: isAll,
+                onTap: () => setState(() {
+                  _pStart = min;
+                  _pEnd = max;
+                }),
+              ),
+              _periodTile(
+                title: 'Date a scelta',
+                subtitle: isCustom && _pStart != null && _pEnd != null
+                    ? '${_dfShort.format(_pStart!)} – ${_dfShort.format(_pEnd!)}'
+                    : 'Scegli inizio e fine',
+                count: isCustom ? count : 0,
+                selected: isCustom,
+                onTap: _pickCustomPeriod,
+              ),
+            ],
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(top: BorderSide(color: _line)),
+            ),
+            child: SizedBox(
+              width: double.infinity,
+              height: 54,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _blue,
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: count == 0 ? null : _confirmPeriod,
+                child: Text(
+                  count == 0
+                      ? 'Nessun movimento in questo periodo'
+                      : 'Continua con $count movimenti',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -585,6 +989,8 @@ class _ImportScreenState extends State<ImportScreen> {
               const SizedBox(height: 18),
               _bullet(Icons.phone_iphone_rounded,
                   'Il file viene letto sul tuo telefono e non viene caricato da nessuna parte.'),
+              _bullet(Icons.date_range_rounded,
+                  'Scegli tu il periodo (ciclo in corso, precedente o date a scelta): quello che sta fuori non viene importato.'),
               _bullet(Icons.auto_awesome_rounded,
                   'Per le voci che non riconosco posso usare l\'AI, solo con il tuo consenso e senza IBAN, numeri o nomi.'),
               _bullet(Icons.savings_outlined,
@@ -1003,6 +1409,7 @@ class _ImportScreenState extends State<ImportScreen> {
               if (savingsCount > 0)
                 '$savingsCount spostamenti su risparmi (${_euro.format(savingsTotal)}) esclusi',
               if (dupCount > 0) '$dupCount già presenti',
+              if (_outside > 0) '$_outside fuori periodo',
               if (table != null && table.skipped > 0)
                 '${table.skipped} righe ignorate',
             ].join(' · '),
@@ -1013,6 +1420,27 @@ class _ImportScreenState extends State<ImportScreen> {
               fontWeight: FontWeight.w600,
             ),
           ),
+          if (_pStart != null && _pEnd != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Periodo: ${_dfShort.format(_pStart!)} – ${_dfShort.format(_pEnd!)}',
+                    style: const TextStyle(
+                      color: _ink,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => _stage = _Stage.period),
+                  child: const Text('Cambia'),
+                ),
+              ],
+            ),
+          ],
           if (_aiNote != null) ...[
             const SizedBox(height: 10),
             Text(
