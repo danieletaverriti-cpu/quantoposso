@@ -254,6 +254,9 @@ class SettingsModel {
   final bool notificationsPermissionRequested;
   final bool proUnlocked;
 
+  /// Giro guidato già visto (o saltato).
+  final bool tourCompleted;
+
   const SettingsModel({
     // legacy
     this.dailyReminderEnabled = false,
@@ -306,6 +309,7 @@ this.appLockSetupCompleted = false,
     this.profileAvatarPath,
     this.notificationsPermissionRequested = false,
     this.proUnlocked = false,
+    this.tourCompleted = false,
   });
 
   Map<String, dynamic> toMap() => {
@@ -346,6 +350,7 @@ this.appLockSetupCompleted = false,
         'proExpiryDateIso': proExpiryDateIso,
         'proTrialUsed': proTrialUsed,
         'proUnlocked' : proUnlocked,
+        'tourCompleted': tourCompleted,
 
         // ✅ nuova
         'expenseReminderEnabled': expenseReminderEnabled,
@@ -400,6 +405,9 @@ appLockSetupCompleted: (m['appLockSetupCompleted'] as bool?) ?? false,
         proExpiryDateIso: m['proExpiryDateIso'] as String?,
         proTrialUsed: (m['proTrialUsed'] as bool?) ?? false,
         proUnlocked: (m['proUnlocked'] as bool?) ?? false,
+        // chi usa già l'app (onboarding fatto) non vede il giro, a meno che lo richieda
+        tourCompleted: (m['tourCompleted'] as bool?) ??
+            ((m['onboardingCompleted'] as bool?) ?? false),
 
         // ✅ nuova (fallback ai default)
         expenseReminderEnabled: (m['expenseReminderEnabled'] as bool?) ?? true,
@@ -458,7 +466,8 @@ bool? appLockSetupCompleted,
     bool? proTrialUsed,
     bool clearProPlan = false,
     bool clearProExpiryDateIso = false,
-    bool? proUnlocked, 
+    bool? proUnlocked,
+    bool? tourCompleted,
 
     // ✅ nuova
     bool? expenseReminderEnabled,
@@ -525,6 +534,7 @@ useRealSalaryCycle: useRealSalaryCycle ?? this.useRealSalaryCycle,
       : (proExpiryDateIso ?? this.proExpiryDateIso),
       proTrialUsed: proTrialUsed ?? this.proTrialUsed,
       proUnlocked: proUnlocked ?? this.proUnlocked,
+      tourCompleted: tourCompleted ?? this.tourCompleted,
 
       // ✅ nuova
       expenseReminderEnabled: expenseReminderEnabled ?? this.expenseReminderEnabled,

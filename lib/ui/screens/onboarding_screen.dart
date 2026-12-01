@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:quantoposso/app/state.dart';
 import 'package:quantoposso/data/models.dart';
 import 'home_shell.dart';
@@ -176,14 +177,361 @@ String? _appLockPin;
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final euro = _monthlySaving.toStringAsFixed(0);
+    final topInset = MediaQuery.paddingOf(context).top;
 
-    return Scaffold(
-      body: Stack(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF4F6FA),
+        body: ListView(
+          physics: const ClampingScrollPhysics(),
+          padding: EdgeInsets.zero,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          children: [
+            _OnboardingHeader(topInset: topInset),
+            Transform.translate(
+              offset: const Offset(0, -30),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    children: [
+                      // ---------------- PROFILO ----------------
+                      _OnbCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _SectionTitle(
+                              icon: Icons.person_outline_rounded,
+                              title: 'Su di te',
+                              subtitle:
+                                  'Ci serve solo per parlarti meglio e personalizzare l’app.',
+                            ),
+                            const SizedBox(height: 18),
+                            _FieldLabel('Come ti chiami?'),
+                            TextFormField(
+                              controller: _nameCtrl,
+                              textInputAction: TextInputAction.next,
+                              textCapitalization: TextCapitalization.words,
+                              decoration: _fieldDeco(
+                                prefixIcon: Icons.badge_outlined,
+                                hint: 'Es. Daniele',
+                              ),
+                              validator: (v) {
+                                final t = (v ?? '').trim();
+                                if (t.isEmpty) return 'Inserisci il nome';
+                                if (t.length < 2) return 'Nome troppo corto';
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 16),
+                            _DropRowPremium(
+                              label: 'Fascia età',
+                              icon: Icons.cake_outlined,
+                              value: _ageRange,
+                              items: const [
+                                '18-24',
+                                '25-34',
+                                '35-44',
+                                '45-54',
+                                '55+',
+                              ],
+                              onChanged: (v) => setState(() => _ageRange = v),
+                            ),
+                            const SizedBox(height: 16),
+                            _DropRowPremium(
+                              label: 'Lavoro',
+                              icon: Icons.work_outline_rounded,
+                              value: _job,
+                              items: const [
+                                'Operaio',
+                                'Impiegato',
+                                'Autonomo',
+                                'Studente',
+                                'Altro',
+                              ],
+                              onChanged: (v) => setState(() => _job = v),
+                            ),
+                            const SizedBox(height: 16),
+                            _DropRowPremium(
+                              label: 'Perché usi Quanto Posso?',
+                              icon: Icons.insights_outlined,
+                              value: _reason,
+                              items: const [
+                                'Risparmiare',
+                                'Controllare spese',
+                                'Rientrare dai debiti',
+                                'Altro',
+                              ],
+                              onChanged: (v) => setState(() => _reason = v),
+                            ),
+                            const SizedBox(height: 16),
+                            _DropRowPremium(
+                              label: 'Per cosa stai risparmiando?',
+                              icon: Icons.emoji_events_outlined,
+                              value: _goal,
+                              items: const [
+                                'Auto',
+                                'Viaggio',
+                                'Casa',
+                                'Emergenze',
+                                'Altro',
+                              ],
+                              onChanged: (v) => setState(() => _goal = v),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      const SizedBox(height: 16),
+
+                      // ---------------- BUDGET ----------------
+                      _OnbCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _SectionTitle(
+                              icon: Icons.savings_outlined,
+                              title: 'Il tuo budget',
+                              subtitle:
+                                  'Bastano due numeri: da qui calcoliamo la tua cifra di ogni giorno.',
+                            ),
+                            const SizedBox(height: 16),
+                            _SavingCard(
+                              euro: euro,
+                              monthlySaving: _monthlySaving,
+                              onMinus: () => setState(() {
+                                _monthlySaving =
+                                    (_monthlySaving - 10).clamp(0, 5000);
+                              }),
+                              onPlus: () => setState(() {
+                                _monthlySaving =
+                                    (_monthlySaving + 10).clamp(0, 5000);
+                              }),
+                              onSlider: (v) =>
+                                  setState(() => _monthlySaving = v),
+                            ),
+                            const SizedBox(height: 14),
+                            _PaydayCard(
+                              day: _paydayDay,
+                              onMinus: () => setState(() {
+                                _paydayDay = (_paydayDay - 1).clamp(1, 31);
+                              }),
+                              onPlus: () => setState(() {
+                                _paydayDay = (_paydayDay + 1).clamp(1, 31);
+                              }),
+                              onSlider: (v) => setState(() => _paydayDay = v),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      const SizedBox(height: 16),
+
+                      // ---------------- SICUREZZA ----------------
+                      _OnbCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _SectionTitle(
+                              icon: Icons.lock_outline_rounded,
+                              title: 'Sicurezza',
+                              subtitle:
+                                  'Proteggi l’app quando la apri. Puoi cambiare scelta quando vuoi.',
+                            ),
+                            const SizedBox(height: 16),
+                            _SecurityCard(
+                              biometricAvailable: _biometricAvailable,
+                              currentType: _appLockType,
+                              subtitle: _securitySubtitle,
+                              onNoLock: _selectNoLock,
+                              onBiometric: _selectBiometric,
+                              onPin: _selectPinOnly,
+                              onBiometricPin: _selectBiometricPin,
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      const SizedBox(height: 22),
+
+                      SizedBox(
+                        width: double.infinity,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF2563EB), Color(0xFF7C3AED)],
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                blurRadius: 18,
+                                offset: const Offset(0, 8),
+                                color: const Color(0xFF2563EB)
+                                    .withValues(alpha: 0.28),
+                              ),
+                            ],
+                          ),
+                          child: ElevatedButton.icon(
+                            onPressed: _saving ? null : _finish,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.transparent,
+                              shadowColor: Colors.transparent,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                            ),
+                            icon: _saving
+                                ? const SizedBox(
+                                    height: 18,
+                                    width: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.arrow_forward_rounded,
+                                    color: Colors.white),
+                            label: Text(
+                              _saving ? 'Salvataggio...' : 'Iniziamo',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Potrai cambiare tutto dopo, dalle Impostazioni.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      SizedBox(
+                        height: 12 + MediaQuery.paddingOf(context).bottom,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+InputDecoration _fieldDeco({IconData? prefixIcon, String? hint}) {
+  OutlineInputBorder b(Color c, [double w = 1]) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: c, width: w),
+      );
+
+  return InputDecoration(
+    hintText: hint,
+    prefixIcon: prefixIcon == null
+        ? null
+        : Icon(prefixIcon, color: const Color(0xFF64748B)),
+    filled: true,
+    fillColor: const Color(0xFFF6F8FC),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+    border: b(const Color(0xFFE2E8F0)),
+    enabledBorder: b(const Color(0xFFE2E8F0)),
+    focusedBorder: b(const Color(0xFF2563EB), 1.6),
+    errorBorder: b(const Color(0xFFDC2626)),
+    focusedErrorBorder: b(const Color(0xFFDC2626), 1.6),
+  );
+}
+
+class _FieldLabel extends StatelessWidget {
+  final String text;
+  const _FieldLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 2, bottom: 7),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w800,
+          color: Color(0xFF334155),
+        ),
+      ),
+    );
+  }
+}
+
+class _OnbCard extends StatelessWidget {
+  final Widget child;
+  const _OnbCard({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: const Color(0xFFE8EDF6)),
+        boxShadow: [
+          BoxShadow(
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+            color: const Color(0xFF1E3A8A).withValues(alpha: 0.07),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+}
+
+class _OnboardingHeader extends StatelessWidget {
+  final double topInset;
+  const _OnboardingHeader({required this.topInset});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    Widget bubble(double size, double alpha) => Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white.withValues(alpha: alpha),
+          ),
+        );
+
+    return Container(
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Color(0xFF1D4ED8), Color(0xFF2563EB), Color(0xFF6D4AE8)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(36)),
+      ),
+      child: Stack(
         children: [
-          const _OnboardingBackground(),
-          SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+          Positioned(right: -50, top: -40, child: bubble(190, 0.08)),
+          Positioned(left: -60, bottom: -70, child: bubble(170, 0.06)),
+          Padding(
+            padding: EdgeInsets.fromLTRB(20, topInset + 18, 20, 58),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
@@ -214,283 +562,124 @@ String? _appLockPin;
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 26),
                 Text(
                   'Benvenuto 👋',
-                  style: theme.textTheme.headlineSmall?.copyWith(
+                  style: theme.textTheme.headlineMedium?.copyWith(
                     color: Colors.white,
                     fontWeight: FontWeight.w900,
+                    letterSpacing: -0.5,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Text(
-                  'Impostiamo 2 cose e sei pronto a capire quanto puoi spendere davvero.',
+                  'Ti servono due minuti. Poi ogni giorno vedrai una cifra sola: '
+                  'quanto puoi spendere davvero.',
                   style: theme.textTheme.bodyLarge?.copyWith(
                     color: Colors.white.withValues(alpha: 0.92),
-                    height: 1.3,
+                    height: 1.35,
                   ),
                 ),
-                const SizedBox(height: 16),
-                const _StepPills(),
                 const SizedBox(height: 18),
-                _GlassCard(
-                  radius: 28,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        children: [
-                          _SectionTitle(
-                            icon: Icons.person_outline_rounded,
-                            title: 'Profilo',
-                            subtitle: 'Ci aiuta a personalizzare meglio l’esperienza.',
-                          ),
-                          const SizedBox(height: 14),
-                          TextFormField(
-                            controller: _nameCtrl,
-                            textInputAction: TextInputAction.next,
-                            decoration: InputDecoration(
-                              labelText: 'Come ti chiami?',
-                              hintText: 'Es. Daniele',
-                              prefixIcon: const Icon(Icons.badge_outlined),
-                              filled: true,
-                              fillColor: theme.colorScheme.surface,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(18),
-                                borderSide: BorderSide.none,
-                              ),
-                            ),
-                            validator: (v) {
-                              final t = (v ?? '').trim();
-                              if (t.isEmpty) return 'Inserisci il nome';
-                              if (t.length < 2) return 'Nome troppo corto';
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 14),
-                          _DropRowPremium(
-                            label: 'Fascia età',
-                            icon: Icons.cake_outlined,
-                            value: _ageRange,
-                            items: const ['18-24', '25-34', '35-44', '45-54', '55+'],
-                            onChanged: (v) => setState(() => _ageRange = v),
-                          ),
-                          const SizedBox(height: 12),
-                          _DropRowPremium(
-                            label: 'Lavoro',
-                            icon: Icons.work_outline_rounded,
-                            value: _job,
-                            items: const [
-                              'Operaio',
-                              'Impiegato',
-                              'Autonomo',
-                              'Studente',
-                              'Altro',
-                            ],
-                            onChanged: (v) => setState(() => _job = v),
-                          ),
-                          const SizedBox(height: 12),
-                          _DropRowPremium(
-                            label: 'Motivo principale',
-                            icon: Icons.insights_outlined,
-                            value: _reason,
-                            items: const [
-                              'Risparmiare',
-                              'Controllare spese',
-                              'Rientrare dai debiti',
-                              'Altro',
-                            ],
-                            onChanged: (v) => setState(() => _reason = v),
-                          ),
-                          const SizedBox(height: 12),
-                          _DropRowPremium(
-                            label: 'Obiettivo',
-                            icon: Icons.emoji_events_outlined,
-                            value: _goal,
-                            items: const [
-                              'Auto',
-                              'Viaggio',
-                              'Casa',
-                              'Emergenze',
-                              'Altro',
-                            ],
-                            onChanged: (v) => setState(() => _goal = v),
-                          ),
-                          const SizedBox(height: 18),
-                          _SavingCard(
-                            euro: euro,
-                            monthlySaving: _monthlySaving,
-                            onMinus: () => setState(() {
-                              _monthlySaving = (_monthlySaving - 10).clamp(0, 5000);
-                            }),
-                            onPlus: () => setState(() {
-                              _monthlySaving = (_monthlySaving + 10).clamp(0, 5000);
-                            }),
-                            onSlider: (v) => setState(() => _monthlySaving = v),
-                          ),
-                          const SizedBox(height: 16),
+                const _StepPills(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
-Container(
-  padding: const EdgeInsets.all(14),
-  decoration: BoxDecoration(
-    borderRadius: BorderRadius.circular(22),
-    gradient: const LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [Color(0xFFF8FAFF), Color(0xFFF4F6FA)],
-    ),
-    border: Border.all(
-      color: theme.dividerColor.withValues(alpha: 0.35),
-    ),
-  ),
-  child: Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        'Quando ricevi di solito lo stipendio?',
-        style: theme.textTheme.titleMedium?.copyWith(
-          fontWeight: FontWeight.w900,
-        ),
+class _PaydayCard extends StatelessWidget {
+  final double day;
+  final VoidCallback onMinus;
+  final VoidCallback onPlus;
+  final ValueChanged<double> onSlider;
+
+  const _PaydayCard({
+    required this.day,
+    required this.onMinus,
+    required this.onPlus,
+    required this.onSlider,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        color: const Color(0xFFF6F8FC),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
-      const SizedBox(height: 6),
-      Text(
-        'Ci serve per stimare il ciclo del budget.',
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          height: 1.3,
-        ),
-      ),
-      const SizedBox(height: 14),
-      Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Giorno ${_paydayDay.round()}',
-            style: theme.textTheme.headlineSmall?.copyWith(
+            'Quando ricevi di solito lo stipendio?',
+            style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w900,
             ),
           ),
-          const Spacer(),
-          _RoundIconButton(
-            icon: Icons.remove_rounded,
-            onTap: () => setState(() {
-              _paydayDay = (_paydayDay - 1).clamp(1, 31);
-            }),
-          ),
-          const SizedBox(width: 8),
-          _RoundIconButton(
-            icon: Icons.add_rounded,
-            onTap: () => setState(() {
-              _paydayDay = (_paydayDay + 1).clamp(1, 31);
-            }),
-          ),
-        ],
-      ),
-      const SizedBox(height: 8),
-      SliderTheme(
-        data: SliderTheme.of(context).copyWith(
-          trackHeight: 6,
-          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
-          overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
-        ),
-        child: Slider(
-          min: 1,
-          max: 31,
-          divisions: 30,
-          value: _paydayDay.clamp(1, 31),
-          label: _paydayDay.round().toString(),
-          onChanged: (v) => setState(() => _paydayDay = v),
-        ),
-      ),
-      Row(
-        children: [
+          const SizedBox(height: 6),
           Text(
-            '1',
-            style: theme.textTheme.labelMedium?.copyWith(
+            'Il tuo “mese” va da stipendio a stipendio: lo usiamo per sapere '
+            'quanti giorni mancano al prossimo.',
+            style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
+              height: 1.3,
             ),
           ),
-          const Spacer(),
-          Text(
-            '31',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-     ),
-    ],
-  ),
-),
-
-                          const SizedBox(height: 16),
-
-                          _SecurityCard(
-                            biometricAvailable: _biometricAvailable,
-                            currentType: _appLockType,
-                            subtitle: _securitySubtitle,
-                            onNoLock: _selectNoLock,
-                            onBiometric: _selectBiometric,
-                            onPin: _selectPinOnly,
-                            onBiometricPin: _selectBiometricPin,
-                          ),
-
-                          const SizedBox(height: 20),
-
-                          SizedBox(
-                            width: double.infinity,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(999),
-                                gradient: const LinearGradient(
-                                  colors: [Color(0xFF2563EB), Color(0xFF7C3AED)],
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    blurRadius: 18,
-                                    offset: const Offset(0, 8),
-                                    color: const Color(0xFF2563EB).withValues(alpha: 0.28),
-                                  ),
-                                ],
-                              ),
-                              child: ElevatedButton.icon(
-                                onPressed: _saving ? null : _finish,
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: Colors.transparent,
-                                  shadowColor: Colors.transparent,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  padding: const EdgeInsets.symmetric(vertical: 16),
-                                ),
-                                icon: _saving
-                                    ? const SizedBox(
-                                        height: 18,
-                                        width: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: Colors.white,
-                                        ),
-                                      )
-                                    : const Icon(Icons.arrow_forward_rounded, color: Colors.white),
-                                label: Text(
-                                  _saving ? 'Salvataggio...' : 'Continua',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 16,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Text(
+                'Giorno ${day.round()}',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w900,
                 ),
-              ],
+              ),
+              const Spacer(),
+              _RoundIconButton(icon: Icons.remove_rounded, onTap: onMinus),
+              const SizedBox(width: 8),
+              _RoundIconButton(icon: Icons.add_rounded, onTap: onPlus),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 6,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
             ),
+            child: Slider(
+              min: 1,
+              max: 31,
+              divisions: 30,
+              value: day.clamp(1, 31),
+              label: day.round().toString(),
+              onChanged: onSlider,
+            ),
+          ),
+          Row(
+            children: [
+              Text(
+                '1',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '31',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -593,27 +782,44 @@ class _StepPills extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget pill(String text, bool active) {
+    Widget pill(int n, String text) {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.fromLTRB(6, 6, 14, 6),
         decoration: BoxDecoration(
-          color: active
-              ? Colors.white
-              : Colors.white.withValues(alpha: 0.14),
+          color: Colors.white.withValues(alpha: 0.14),
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: active
-                ? Colors.white
-                : Colors.white.withValues(alpha: 0.18),
-          ),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.20)),
         ),
-        child: Text(
-          text,
-          style: TextStyle(
-            color: active ? const Color(0xFF1D4ED8) : Colors.white,
-            fontWeight: FontWeight.w800,
-            fontSize: 12,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 22,
+              height: 22,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+              ),
+              child: Text(
+                '$n',
+                style: const TextStyle(
+                  color: Color(0xFF1D4ED8),
+                  fontWeight: FontWeight.w900,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              text,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+                fontSize: 12.5,
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -622,9 +828,9 @@ class _StepPills extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
-        pill('Profilo', true),
-        pill('Abitudini', false),
-        pill('Obiettivo', false),
+        pill(1, 'Profilo'),
+        pill(2, 'Budget'),
+        pill(3, 'Sicurezza'),
       ],
     );
   }
@@ -703,37 +909,43 @@ class _DropRowPremium extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return InputDecorator(
-      decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon),
-        filled: true,
-        fillColor: theme.colorScheme.surface,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(18),
-          borderSide: BorderSide.none,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _FieldLabel(label),
+        InputDecorator(
+          decoration: _fieldDeco(prefixIcon: icon),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: value,
+              isDense: true,
+              isExpanded: true,
+              borderRadius: BorderRadius.circular(16),
+              icon: const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: Color(0xFF64748B),
+              ),
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF0F172A),
+              ),
+              items: items
+                  .map(
+                    (e) => DropdownMenuItem(
+                      value: e,
+                      child: Text(e),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (v) {
+                if (v == null) return;
+                onChanged(v);
+              },
+            ),
+          ),
         ),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: value,
-          isExpanded: true,
-          items: items
-              .map(
-                (e) => DropdownMenuItem(
-                  value: e,
-                  child: Text(e),
-                ),
-              )
-              .toList(),
-          onChanged: (v) {
-            if (v == null) return;
-            onChanged(v);
-          },
-        ),
-      ),
+      ],
     );
   }
 }
@@ -761,14 +973,8 @@ class _SavingCard extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFF8FAFF), Color(0xFFF4F6FA)],
-        ),
-        border: Border.all(
-          color: theme.dividerColor.withValues(alpha: 0.35),
-        ),
+        color: const Color(0xFFF6F8FC),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -781,7 +987,8 @@ class _SavingCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'Lo useremo per calcolare automaticamente quanto puoi spendere ogni giorno.',
+            'Lo mettiamo da parte prima di tutto: la cifra di ogni giorno è quello che resta. '
+            'Meglio un importo che riesci davvero a mantenere: lo cambi quando vuoi.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
               height: 1.3,
@@ -886,12 +1093,12 @@ class _SecurityCard extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected
                 ? const Color(0xFFEEF2FF)
-                : theme.colorScheme.surface,
+                : const Color(0xFFF6F8FC),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: selected
                   ? const Color(0xFF2563EB)
-                  : theme.dividerColor.withValues(alpha: 0.35),
+                  : const Color(0xFFE2E8F0),
               width: selected ? 1.6 : 1,
             ),
           ),
@@ -937,36 +1144,9 @@ class _SecurityCard extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFF8FAFF), Color(0xFFF4F6FA)],
-        ),
-        border: Border.all(
-          color: theme.dividerColor.withValues(alpha: 0.35),
-        ),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Sicurezza',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Proteggi QuantoPosso quando apri l’app. Puoi cambiare questa scelta in qualsiasi momento.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              height: 1.3,
-            ),
-          ),
-          const SizedBox(height: 10),
           Text(
             subtitle,
             style: theme.textTheme.bodySmall?.copyWith(
@@ -1096,7 +1276,6 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
   Widget build(BuildContext context) {
     final value = _confirmMode ? _confirmPin : _firstPin;
     final theme = Theme.of(context);
-    final keySize = _pinKeySize(context, sideInsets: 76);
 
     return Scaffold(
       body: Stack(
@@ -1126,9 +1305,7 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
                         radius: 28,
                         child: Padding(
                           padding: const EdgeInsets.all(20),
-                          child: SingleChildScrollView(
                           child: Column(
-                            mainAxisSize: MainAxisSize.min,
                             children: [
                               Container(
                                 width: 64,
@@ -1193,34 +1370,29 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                              const SizedBox(height: 20),
+                              const Spacer(),
                               Wrap(
                                 spacing: 12,
                                 runSpacing: 12,
-                                alignment: WrapAlignment.center,
                                 children: [
                                   for (final digit in ['1', '2', '3', '4', '5', '6', '7', '8', '9'])
                                     _AppPinButton(
                                       label: digit,
-                                      size: keySize,
                                       onTap: () => _onDigit(digit),
                                     ),
-                                  SizedBox(width: keySize),
+                                  const SizedBox(width: 84),
                                   _AppPinButton(
                                     label: '0',
-                                    size: keySize,
                                     onTap: () => _onDigit('0'),
                                   ),
                                   _AppPinButton(
                                     icon: Icons.backspace_outlined,
-                                    size: keySize,
                                     onTap: _backspace,
                                   ),
                                 ],
                               ),
                               const SizedBox(height: 10),
                             ],
-                          ),
                           ),
                         ),
                       ),
@@ -1236,39 +1408,25 @@ class _AppPinSetupScreenState extends State<AppPinSetupScreen> {
   }
 }
 
-/// Misura dei tasti del PIN in base allo schermo: sugli iPhone piccoli si
-/// restringono, cosi la tastiera numerica sta sempre tutta in vista.
-double _pinKeySize(BuildContext context, {required double sideInsets}) {
-  final s = MediaQuery.sizeOf(context);
-  var k = (s.width - sideInsets - 24 - 4) / 3;
-  if (s.height < 700 && k > 68) k = 68;
-  if (k > 84) k = 84;
-  if (k < 56) k = 56;
-  return k;
-}
-
 class _AppPinButton extends StatelessWidget {
   final String? label;
   final IconData? icon;
-  final double size;
   final VoidCallback onTap;
 
   const _AppPinButton({
     this.label,
     this.icon,
-    this.size = 84,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: size,
-      height: size,
+      width: 84,
+      height: 84,
       child: ElevatedButton(
         onPressed: onTap,
         style: ElevatedButton.styleFrom(
-          padding: EdgeInsets.zero,
           shape: const CircleBorder(),
           backgroundColor: Colors.white,
           foregroundColor: const Color(0xFF1D4ED8),

@@ -12,6 +12,7 @@ import '../../services/salary_cycle.dart';
 import 'package:quantoposso/ui/screens/pro_screen.dart';
 import 'package:quantoposso/ui/screens/statistics_screen.dart';
 import 'package:quantoposso/ui/screens/import_screen.dart';
+import '../widgets/guided_tour.dart';
 import 'package:quantoposso/ui/screens/security/app_lock_screen.dart';
 
 class HomeShell extends StatefulWidget {
@@ -28,10 +29,26 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   bool _locked = false; //da mettere true per riattivare il blocco con codice o faceid
   bool _isCheckingLock = false;
 
+  // ---- giro guidato ----
+  bool _tourActive = false;
+  int _tourStart = 0;
+  int _tourRun = 0;
+  int? _tourPausedAt;
+  List<TourStep> _tourSteps = const [];
+
 @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+
+    // Primo avvio: parte il giro guidato.
+    if (!widget.state.settings.tourCompleted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future.delayed(const Duration(milliseconds: 800), () {
+          if (mounted) _startTour();
+        });
+      });
+    }
 
     //WidgetsBinding.instance.addPostFrameCallback((_) {
     //  _checkLock();
@@ -140,6 +157,153 @@ Widget _bottomItem({
   void _go(int i) {
     if (i == index) return;
     setState(() => index = i);
+
+    // Tornando alla Home dopo l'inserimento dello stipendio, il giro riprende.
+    if (i == 0 && _tourPausedAt != null) _resumeTourAfterAdd();
+  }
+
+  // ------------------------- giro guidato -------------------------
+
+  List<TourStep> _buildTourSteps() {
+    final needIncome = widget.state.incomes.isEmpty;
+
+    return [
+      TourStep(
+        title: 'Facciamo un giro veloce?',
+        text: needIncome
+            ? 'Per iniziare serve una cosa sola: il tuo stipendio. '
+                'Poi ti mostro il resto in 30 secondi.'
+            : 'Ti mostro le poche cose che ti servono. Ci vogliono 30 secondi.',
+        nextLabel: 'Iniziamo',
+      ),
+      if (needIncome)
+        TourStep(
+          target: TourKeys.cta,
+          radius: 999,
+          title: 'Prima di tutto: segna il tuo stipendio',
+          text: 'Tocca “Aggiungi entrata” e scrivi quanto ricevi ogni mese.',
+          why: 'Senza entrate l’app non sa quanto hai a disposizione, '
+              'e la cifra di oggi resta a zero.',
+          nextLabel: 'Aggiungi stipendio',
+          pausesTour: true,
+        ),
+      TourStep(
+        target: TourKeys.fisse,
+        title: 'Poi le spese che tornano ogni mese',
+        text: 'Nella tab Fisse metti affitto, bollette, rate e abbonamenti.',
+        why: 'Si tolgono dal budget da sole: quello che resta è davvero tuo da spendere.',
+      ),
+      TourStep(
+        target: TourKeys.amount,
+        title: 'Ecco la tua cifra di oggi',
+        text: 'È quanto puoi spendere oggi senza rovinare il tuo obiettivo di risparmio.',
+        why: 'Così non devi fare conti: ti basta guardare questa.',
+      ),
+      TourStep(
+        target: TourKeys.cycle,
+        radius: 999,
+        title: 'Il tuo mese va da stipendio a stipendio',
+        text: 'Qui vedi quando inizia e quando finisce il tuo ciclo.',
+        why: 'La cifra di oggi si calcola dividendo quello che ti resta '
+            'per i giorni che mancano allo stipendio.',
+      ),
+      TourStep(
+        target: TourKeys.cta,
+        radius: 999,
+        title: 'Tocca qui quando spendi',
+        text: 'Scrivi importo e nota: categoria e peso si compilano da soli.',
+        why: 'Più spese segni, più la cifra di oggi è precisa.',
+      ),
+      TourStep(
+        target: TourKeys.mic,
+        radius: 999,
+        title: 'Oppure dillo a voce',
+        text: 'Tocca il microfono e di’, per esempio, “12 euro pizza”.',
+        why: 'È più veloce quando sei in giro. Prima di salvare controlli sempre quello che ha capito.',
+      ),
+      TourStep(
+        target: TourKeys.fab,
+        radius: 999,
+        title: 'Il + aggiunge spese ed entrate',
+        text: 'Quando arriva un rimborso, un bonus o un’entrata extra, segnala anche quella.',
+        why: 'Se non la segni, l’app non sa che hai più soldi e la cifra resta bassa.',
+      ),
+      TourStep(
+        target: TourKeys.premi,
+        title: 'Qui ci sono i tuoi obiettivi',
+        text: 'Un viaggio, un’auto, il fondo emergenze: scegli una foto e guarda i progressi.',
+        why: 'Vedere quanto manca aiuta a non mollare.',
+      ),
+      TourStep(
+        target: TourKeys.menu,
+        radius: 16,
+        title: 'Nel menu c’è tutto il resto',
+        text: 'Statistiche, import dell’estratto conto da Excel, impostazioni e FAQ.',
+        why: 'Se ti blocchi, nelle FAQ trovi le risposte e puoi rivedere questo giro.',
+      ),
+      const TourStep(
+        title: 'Sei pronto!',
+        text: 'Parti segnando la prima spesa di oggi: il resto lo fa l’app.',
+        nextLabel: 'Inizia a usare l’app',
+      ),
+    ];
+  }
+
+  void _startTour() {
+    if (!mounted) return;
+    setState(() {
+      index = 0;
+      _tourSteps = _buildTourSteps();
+      _tourStart = 0;
+      _tourPausedAt = null;
+      _tourRun++;
+      _tourActive = true;
+    });
+  }
+
+  /// Dalle FAQ: "Rivedi il giro".
+  void _replayTour() {
+    if (!mounted) return;
+    setState(() => index = 0);
+    Future.delayed(const Duration(milliseconds: 450), _startTour);
+  }
+
+  void _onTourPause(int stepIndex) {
+    setState(() {
+      _tourActive = false;
+      _tourPausedAt = stepIndex;
+    });
+    openAdd(mode: 1); // apre la schermata Entrata
+  }
+
+  void _resumeTourAfterAdd() {
+    final paused = _tourPausedAt;
+    if (paused == null) return;
+    _tourPausedAt = null;
+
+    Future.delayed(const Duration(milliseconds: 450), () {
+      if (!mounted) return;
+      final gotIncome = widget.state.incomes.isNotEmpty;
+      final next = gotIncome ? paused + 1 : paused;
+      setState(() {
+        _tourStart = next >= _tourSteps.length ? _tourSteps.length - 1 : next;
+        _tourRun++;
+        _tourActive = true;
+      });
+    });
+  }
+
+  Future<void> _finishTour() async {
+    if (mounted) {
+      setState(() {
+        _tourActive = false;
+        _tourPausedAt = null;
+      });
+    }
+    final s = widget.state.settings;
+    if (!s.tourCompleted) {
+      await widget.state.saveSettings(s.copyWith(tourCompleted: true));
+    }
   }
 
   void _openSettings() {
@@ -157,7 +321,12 @@ Widget _bottomItem({
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => const FaqScreen(),
+        builder: (_) => FaqScreen(
+          onReplayTour: () {
+            Navigator.of(context).pop(); // chiude le FAQ
+            _replayTour();
+          },
+        ),
       ),
     );
   }
@@ -741,7 +910,7 @@ void openAdd({required int mode}) {
       goal.GoalsScreen(state: widget.state),
     ];
 
-    return Scaffold(
+    final scaffold = Scaffold(
       body: pages[index],
 
       drawer: Drawer(
@@ -791,6 +960,7 @@ void openAdd({required int mode}) {
         Transform.translate(
           offset: const Offset(0, -14),
           child: GestureDetector(
+          key: TourKeys.fab,
           onTap: () => _go(2),
           child: Container(
             width: 58,
@@ -817,22 +987,47 @@ void openAdd({required int mode}) {
         ),
         ),
 
-        _bottomItem(
-          icon: Icons.lock_rounded,
-          label: 'Fisse',
-          selected: index == 3,
-          onTap: () => _go(3),
+        KeyedSubtree(
+          key: TourKeys.fisse,
+          child: _bottomItem(
+            icon: Icons.lock_rounded,
+            label: 'Fisse',
+            selected: index == 3,
+            onTap: () => _go(3),
+          ),
         ),
-        _bottomItem(
-          icon: Icons.emoji_events_rounded,
-          label: 'Premi',
-          selected: index == 4,
-          onTap: () => _go(4),
+        KeyedSubtree(
+          key: TourKeys.premi,
+          child: _bottomItem(
+            icon: Icons.emoji_events_rounded,
+            label: 'Premi',
+            selected: index == 4,
+            onTap: () => _go(4),
+          ),
         ),
       ],
     ),
   ),
    ),
    );
-}
+
+    // Lo Scaffold sta sempre nello stesso posto: il giro si sovrappone senza
+    // ricostruire le schermate.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        scaffold,
+        if (_tourActive)
+          Positioned.fill(
+            child: GuidedTour(
+              key: ValueKey('tour_$_tourRun'),
+              steps: _tourSteps,
+              initialIndex: _tourStart,
+              onFinish: _finishTour,
+              onPause: _onTourPause,
+            ),
+          ),
+      ],
+    );
+  }
 }

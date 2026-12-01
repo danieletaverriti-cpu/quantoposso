@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'pro_screen.dart';
 import '../widgets/planned_section.dart';
 import '../widgets/voice_entry.dart';
+import '../widgets/guided_tour.dart';
 
 
 
@@ -789,6 +790,7 @@ class _HeroHeader extends StatelessWidget {
                           child: GestureDetector(
                             onTap: () => Scaffold.of(ctx).openDrawer(),
                             child: Container(
+                              key: TourKeys.menu,
                               width: 44,
                               height: 44,
                               decoration: BoxDecoration(
@@ -880,6 +882,7 @@ class _HeroHeader extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                   Container(
+                    key: TourKeys.cycle,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 8,
@@ -929,6 +932,7 @@ class _HeroHeader extends StatelessWidget {
                   const SizedBox(height: 6),
                   Center(
                     child: FittedBox(
+                      key: TourKeys.amount,
                       fit: BoxFit.scaleDown,
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 250),
@@ -1063,6 +1067,7 @@ class _HeroHeader extends StatelessWidget {
                     children: [
                       Expanded(
                         child: SizedBox(
+                          key: TourKeys.cta,
                           height: 58,
                           child: ElevatedButton.icon(
                             onPressed: onAdd,
@@ -1088,7 +1093,10 @@ class _HeroHeader extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 12),
-                      VoiceMicButton(state: state),
+                      KeyedSubtree(
+                        key: TourKeys.mic,
+                        child: VoiceMicButton(state: state),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 8),
