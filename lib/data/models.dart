@@ -100,18 +100,50 @@ class FixedExpense {
   /// salvate prima di questa versione): la schermata la ricava dal nome.
   final String category;
 
+  /// Ultimo giorno dell'ultimo ciclo in cui la spesa si paga (finanziamenti,
+  /// rate, noleggi). Null = non ha una fine (affitto, bollette, abbonamenti):
+  /// e il caso di tutte le voci salvate prima di questa versione.
+  final DateTime? endDate;
+
+  /// "Chiedimelo dopo": fino a questa data non si ripropone la conferma di
+  /// rimozione di una spesa finita.
+  final DateTime? endAskAfter;
+
   const FixedExpense({
     required this.id,
     required this.name,
     required this.amount,
     this.category = '',
+    this.endDate,
+    this.endAskAfter,
   });
+
+  FixedExpense copyWith({
+    String? name,
+    double? amount,
+    String? category,
+    DateTime? endDate,
+    DateTime? endAskAfter,
+    bool clearEndDate = false,
+    bool clearEndAskAfter = false,
+  }) =>
+      FixedExpense(
+        id: id,
+        name: name ?? this.name,
+        amount: amount ?? this.amount,
+        category: category ?? this.category,
+        endDate: clearEndDate ? null : (endDate ?? this.endDate),
+        endAskAfter:
+            clearEndAskAfter ? null : (endAskAfter ?? this.endAskAfter),
+      );
 
   Map<String, dynamic> toMap() => {
         'id': id,
         'name': name,
         'amount': amount,
         'category': category,
+        'endDate': endDate?.toIso8601String(),
+        'endAskAfter': endAskAfter?.toIso8601String(),
       };
 
   factory FixedExpense.fromMap(Map<dynamic, dynamic> m) => FixedExpense(
@@ -119,6 +151,8 @@ class FixedExpense {
         name: (m['name'] as String?) ?? '',
         amount: ((m['amount'] as num?) ?? 0).toDouble(),
         category: (m['category'] as String?) ?? '',
+        endDate: DateTime.tryParse((m['endDate'] as String?) ?? ''),
+        endAskAfter: DateTime.tryParse((m['endAskAfter'] as String?) ?? ''),
       );
 }
 

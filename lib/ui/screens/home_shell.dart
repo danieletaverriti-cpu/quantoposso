@@ -13,6 +13,7 @@ import 'package:quantoposso/ui/screens/pro_screen.dart';
 import 'package:quantoposso/ui/screens/statistics_screen.dart';
 import 'package:quantoposso/ui/screens/import_screen.dart';
 import '../widgets/guided_tour.dart';
+import '../widgets/format.dart';
 import 'package:quantoposso/ui/screens/security/app_lock_screen.dart';
 
 class HomeShell extends StatefulWidget {
@@ -28,6 +29,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int addMode = 0; // 0 = spesa, 1 = entrata 
   bool _locked = false; //da mettere true per riattivare il blocco con codice o faceid
   bool _isCheckingLock = false;
+  bool _endDialogOpen = false;
 
   // ---- giro guidato ----
   bool _tourActive = false;
@@ -49,6 +51,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         });
       });
     }
+
+    // Spese fisse a termine finite: chiede se rimuoverle.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(milliseconds: 1500), () {
+        if (mounted) _checkEndedFixed();
+      });
+    });
 
     //WidgetsBinding.instance.addPostFrameCallback((_) {
     //  _checkLock();
@@ -75,9 +84,76 @@ void didChangeAppLifecycleState(AppLifecycleState state) {
       if (mounted && _locked && !_isCheckingLock) {
         _checkLock();
       }
+      if (mounted) _checkEndedFixed();
     });
   }
 }
+
+  /// Per ogni spesa fissa a termine finita chiede: "Hai finito di pagare X?".
+  /// Una alla volta; non parte durante il giro guidato o se c'e' gia' un
+  /// dialogo aperto.
+  Future<void> _checkEndedFixed() async {
+    if (_endDialogOpen || _tourActive || _locked || !mounted) return;
+    _endDialogOpen = true;
+
+    try {
+      // Si ricalcola a ogni giro: dopo una scelta la lista cambia.
+      while (mounted && !_tourActive) {
+        final due = widget.state.fixedDueForRemoval;
+        if (due.isEmpty) break;
+
+        final f = due.first;
+        final choice = await showDialog<String>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            title: Text('Hai finito di pagare \u00ab${f.name}\u00bb?'),
+            content: Text(
+              'L\'ultima rata era prevista entro il '
+              '${dateLabel(f.endDate ?? DateTime.now())}.\n\n'
+              'Se la rimuovi, il tuo budget sale di ${euro(f.amount)} al mese.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, 'later'),
+                child: const Text('Chiedimelo dopo'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, 'keep'),
+                child: const Text('Tienila'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, 'remove'),
+                child: const Text('Rimuovi'),
+              ),
+            ],
+          ),
+        );
+
+        if (!mounted) break;
+
+        if (choice == 'remove') {
+          await widget.state.deleteFixed(f.id);
+          if (!mounted) break;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Spesa rimossa \u2705 Hai ${euro(f.amount)} in pi\u00f9 al mese.',
+              ),
+            ),
+          );
+        } else if (choice == 'keep') {
+          await widget.state.keepFixedForever(f.id);
+        } else {
+          // "Chiedimelo dopo", ma anche chiusura inattesa: si rimanda, cosi'
+          // il ciclo while non riparte subito con la stessa spesa.
+          await widget.state.snoozeFixedEnd(f.id);
+        }
+      }
+    } finally {
+      _endDialogOpen = false;
+    }
+  }
 
   Future<void> _checkLock() async {
   if (_isCheckingLock) return;

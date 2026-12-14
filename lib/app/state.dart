@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import '../services/budget_math.dart';
+import '../services/fixed_term.dart';
 import '../services/notifications.dart';
 import '../services/pro_guard.dart';
 import '../services/salary_cycle.dart';
@@ -380,6 +381,31 @@ Future<void> addFixed(FixedExpense e) async {
 
   notifyListeners();
 }
+
+  // ---- spese fisse a termine (finanziamenti, rate) ----
+
+  /// Spese fisse la cui ultima rata e' passata e di cui non si e' ancora
+  /// chiesto (o e' stato rimandato) se rimuoverle.
+  List<FixedExpense> get fixedDueForRemoval =>
+      FixedTerm.dueForRemoval(fixed, DateTime.now());
+
+  /// "Tienila": la spesa continua ogni mese, senza piu' una fine.
+  Future<void> keepFixedForever(String id) async {
+    final idx = fixed.indexWhere((f) => f.id == id);
+    if (idx < 0) return;
+    await addFixed(
+      fixed[idx].copyWith(clearEndDate: true, clearEndAskAfter: true),
+    );
+  }
+
+  /// "Chiedimelo dopo": non si ripropone la conferma per [days] giorni.
+  Future<void> snoozeFixedEnd(String id, {int days = 3}) async {
+    final idx = fixed.indexWhere((f) => f.id == id);
+    if (idx < 0) return;
+    final now = DateTime.now();
+    final until = DateTime(now.year, now.month, now.day + days);
+    await addFixed(fixed[idx].copyWith(endAskAfter: until));
+  }
 
   // Goals
   Future<void> addGoal(Goal g) async {

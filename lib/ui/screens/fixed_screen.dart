@@ -6,6 +6,7 @@ import 'package:quantoposso/app/state.dart';
 import 'package:quantoposso/data/models.dart';
 import '../../services/ai_service.dart';
 import '../../services/category_guesser.dart';
+import '../../services/fixed_term.dart';
 import '../widgets/format.dart';
 import '../widgets/planned_section.dart';
 
@@ -124,6 +125,24 @@ String _categoryOf(FixedExpense e) {
   return CategoryGuesser.guess(e.name, const <Expense>[])?.category ?? 'Varie';
 }
 
+/// Testo sotto il nome: "ogni mese" oppure, per le spese a termine, quante
+/// rate restano e quando finiscono.
+String _subtitleOf(FixedExpense e, AppState state) {
+  if (e.endDate == null) return 'ogni mese';
+  final s = state.settings;
+  final left = FixedTerm.remainingInstallments(
+    expense: e,
+    today: DateTime.now(),
+    paydayDay: s.paydayDay,
+    lastSalaryDateIso: s.lastSalaryDateIso,
+    useRealSalaryCycle: s.useRealSalaryCycle,
+  );
+  if (left == null) return 'ogni mese';
+  if (left <= 0) return 'rate finite · da rimuovere';
+  if (left == 1) return 'ultima rata · entro il ${dateLabel(e.endDate!)}';
+  return 'ancora $left rate · fino al ${dateLabel(e.endDate!)}';
+}
+
 String _percentLabel(double v) {
   final p = v * 100;
   if (p > 0 && p < 1) return '<1%';
@@ -231,6 +250,7 @@ class FixedScreen extends StatelessWidget {
                             subtotal: sumOf(groups[c]!),
                             onEdit: (e) => _openSheet(context, existing: e),
                             onDelete: state.deleteFixed,
+                            subtitleOf: (e) => _subtitleOf(e, state),
                           ),
                         ],
                         if (state.planned.isNotEmpty)
@@ -697,6 +717,7 @@ class _CategoryGroup extends StatelessWidget {
   final double subtotal;
   final void Function(FixedExpense e) onEdit;
   final void Function(String id) onDelete;
+  final String Function(FixedExpense e) subtitleOf;
 
   const _CategoryGroup({
     required this.category,
@@ -704,6 +725,7 @@ class _CategoryGroup extends StatelessWidget {
     required this.subtotal,
     required this.onEdit,
     required this.onDelete,
+    required this.subtitleOf,
   });
 
   @override
@@ -782,6 +804,7 @@ class _CategoryGroup extends StatelessWidget {
                     category: category,
                     onEdit: () => onEdit(items[i]),
                     onDelete: () => onDelete(items[i].id),
+                    subtitle: subtitleOf(items[i]),
                   ),
                 ],
               ],
@@ -798,12 +821,14 @@ class _FixedRow extends StatelessWidget {
   final String category;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final String subtitle;
 
   const _FixedRow({
     required this.expense,
     required this.category,
     required this.onEdit,
     required this.onDelete,
+    this.subtitle = 'ogni mese',
   });
 
   @override
@@ -851,9 +876,9 @@ class _FixedRow extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    const Text(
-                      'ogni mese',
-                      style: TextStyle(
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                         color: _Ui.mute,
@@ -907,6 +932,13 @@ class _FixedSheetState extends State<_FixedSheet> {
   bool _showAll = false;
   Timer? _aiTimer;
 
+  // spesa a termine (finanziamento, rate)
+  late final TextEditingController _rates;
+  bool _hasEnd = false;
+  bool _termSuggested = false;
+  bool _termDismissed = false;
+  Timer? _termTimer;
+
   bool get _isEdit => widget.existing != null;
 
   @override
@@ -922,13 +954,33 @@ class _FixedSheetState extends State<_FixedSheet> {
               .replaceAll('.', ','),
     );
     _category = ex == null ? 'Varie' : _categoryOf(ex);
+
+    _rates = TextEditingController();
+    if (ex != null && ex.endDate != null) {
+      _hasEnd = true;
+      final left = _remainingOf(ex);
+      if (left != null && left > 0) _rates.text = left.toString();
+    }
+  }
+
+  int? _remainingOf(FixedExpense e) {
+    final s = widget.state.settings;
+    return FixedTerm.remainingInstallments(
+      expense: e,
+      today: DateTime.now(),
+      paydayDay: s.paydayDay,
+      lastSalaryDateIso: s.lastSalaryDateIso,
+      useRealSalaryCycle: s.useRealSalaryCycle,
+    );
   }
 
   @override
   void dispose() {
     _aiTimer?.cancel();
+    _termTimer?.cancel();
     _name.dispose();
     _amount.dispose();
+    _rates.dispose();
     super.dispose();
   }
 
@@ -940,6 +992,7 @@ class _FixedSheetState extends State<_FixedSheet> {
   /// Mentre scrivi il nome propone la categoria: prima le regole locali, poi
   /// (solo Pro e con consenso) l'AI. In modifica non cambia nulla da sola.
   void _onNameChanged(String text) {
+    if (!_isEdit) _checkTerm(text);
     if (_isEdit || _categoryTouched) return;
 
     _aiTimer?.cancel();
@@ -957,6 +1010,32 @@ class _FixedSheetState extends State<_FixedSheet> {
 
     if (_autoGuessed) setState(() => _autoGuessed = false);
     _scheduleAi(text);
+  }
+
+  /// Mentre scrivi il nome capisce se sembra un finanziamento / una spesa a
+  /// rate: prima parole chiave (locale), poi, solo Pro e con consenso gia'
+  /// dato, l'AI (si invia solo il nome). Propone soltanto: decidi tu.
+  void _checkTerm(String text) {
+    _termTimer?.cancel();
+    if (_hasEnd || _termDismissed) return;
+
+    if (FixedTermGuesser.looksLikeTermExpense(text)) {
+      if (!_termSuggested) setState(() => _termSuggested = true);
+      return;
+    }
+    if (_termSuggested) setState(() => _termSuggested = false);
+
+    if (!widget.state.isProActive) return;
+    if (CategoryGuesser.normalize(text).length < 3) return;
+
+    _termTimer = Timer(const Duration(milliseconds: 1100), () async {
+      if (!mounted) return;
+      final r = await AiService.instance.looksLikeTermExpense(text);
+      if (!mounted) return;
+      // Nome cambiato nel frattempo, o scelta gia' fatta: risposta vecchia.
+      if (_name.text != text || _hasEnd || _termDismissed) return;
+      if (r == true) setState(() => _termSuggested = true);
+    });
   }
 
   Future<bool> _askAiConsent() async {
@@ -1037,12 +1116,36 @@ class _FixedSheetState extends State<_FixedSheet> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
+    final settings = widget.state.settings;
+    final ex = widget.existing;
+
+    DateTime? endDate;
+    DateTime? endAskAfter;
+    if (_hasEnd) {
+      final n = int.parse(_rates.text.trim());
+      // Rate non toccate in modifica: si tiene la data com'e', senza farla
+      // "slittare" ogni volta che si salva.
+      if (ex != null && ex.endDate != null && n == _remainingOf(ex)) {
+        endDate = ex.endDate;
+        endAskAfter = ex.endAskAfter;
+      } else {
+        endDate = FixedTerm.endDateFor(
+          remaining: n,
+          today: DateTime.now(),
+          paydayDay: settings.paydayDay,
+          lastSalaryDateIso: settings.lastSalaryDateIso,
+          useRealSalaryCycle: settings.useRealSalaryCycle,
+        );
+      }
+    }
+
     final fixed = FixedExpense(
-      id: widget.existing?.id ??
-          DateTime.now().microsecondsSinceEpoch.toString(),
+      id: ex?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
       name: _name.text.trim(),
       amount: _parseAmount(_amount.text)!,
       category: _category,
+      endDate: endDate,
+      endAskAfter: endAskAfter,
     );
 
     final messenger = ScaffoldMessenger.of(context);
@@ -1152,6 +1255,129 @@ class _FixedSheetState extends State<_FixedSheet> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _termSection() {
+    final suggestion = (!_hasEnd && _termSuggested && !_termDismissed)
+        ? Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFF4DD),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Sembra un finanziamento o una spesa a rate. '
+                  'Vuoi indicare quante rate mancano? A fine rate ti '
+                  'chiedo se rimuoverla.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    height: 1.35,
+                    color: Color(0xFF92580A),
+                  ),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _termSuggested = false;
+                        _termDismissed = true;
+                      }),
+                      child: const Text('No'),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _hasEnd = true;
+                        _termSuggested = false;
+                      }),
+                      child: const Text('Indica le rate'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
+        : const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        suggestion,
+        Container(
+          decoration: BoxDecoration(
+            color: _Ui.bg,
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Column(
+            children: [
+              SwitchListTile(
+                value: _hasEnd,
+                onChanged: (v) => setState(() {
+                  _hasEnd = v;
+                  if (v) _termSuggested = false;
+                }),
+                title: const Text(
+                  'Ha una fine?',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: _Ui.ink,
+                  ),
+                ),
+                subtitle: const Text(
+                  'Finanziamento, rate, noleggio',
+                  style: TextStyle(fontSize: 12, color: _Ui.mute),
+                ),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+              ),
+              if (_hasEnd)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+                  child: TextFormField(
+                    controller: _rates,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: _Ui.ink,
+                    ),
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: Colors.white,
+                      hintText: 'Rate ancora da pagare',
+                      helperText:
+                          'Conta anche quella di questo mese, se deve ancora '
+                          'essere pagata.',
+                      helperMaxLines: 2,
+                      suffixText: 'rate   ',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                    validator: (v) {
+                      if (!_hasEnd) return null;
+                      final n = int.tryParse((v ?? '').trim());
+                      if (n == null || n < 1) return 'Inserisci le rate (almeno 1)';
+                      if (n > FixedTerm.maxInstallments) {
+                        return 'Massimo ${FixedTerm.maxInstallments} rate';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -1322,6 +1548,9 @@ class _FixedSheetState extends State<_FixedSheet> {
                       return null;
                     },
                   ),
+
+                  const SizedBox(height: 14),
+                  _termSection(),
 
                   const SizedBox(height: 18),
                   const Text(
